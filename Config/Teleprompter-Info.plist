@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Teleprompter uses the camera to record videos of you reading your script. Videos stay on your iPhone.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Teleprompter uses the microphone to record sound with your videos and, for Voice Follow, to hear where you are in your script.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Voice Follow uses on-device speech recognition to scroll your script as you speak. Your voice is processed on this iPhone and is never uploaded.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Teleprompter saves your finished videos to your Photos library.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>arm64</string>
+	</array>
+</dict>
+</plist>

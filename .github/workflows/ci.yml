@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-tests:
+    name: Core package tests (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run TeleprompterCore tests
+        run: swift test --package-path Packages/TeleprompterCore
+
+  ios:
+    name: iOS app build & tests (macOS)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          ls -d /Applications/Xcode*.app
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+
+      - name: Pick an iPhone simulator
+        id: simulator
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list devices available --json > devices.json
+          UDID=$(python3 .github/scripts/pick_simulator.py devices.json "$SDK")
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Build & test (simulator)
+        run: |
+          set +e
+          xcodebuild test \
+            -project Teleprompter.xcodeproj \
+            -scheme Teleprompter \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -resultBundlePath TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            > build-sim.log 2>&1
+          status=$?
+          grep -E "(error|warning): |Test Case .* (passed|failed)|Executed|\*\* (BUILD|TEST)" build-sim.log | head -400
+          echo "----- last lines -----"
+          tail -40 build-sim.log
+          exit $status
+
+      - name: Build for device (unsigned)
+        run: |
+          set +e
+          xcodebuild build \
+            -project Teleprompter.xcodeproj \
+            -scheme Teleprompter \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            > build-device.log 2>&1
+          status=$?
+          grep -E "(error|warning): |\*\* BUILD" build-device.log | head -200
+          tail -20 build-device.log
+          exit $status
+
+      - name: Report compiler diagnostics
+        if: always()
+        run: python3 .github/scripts/annotate.py build-sim.log build-device.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build-sim.log
+            build-device.log
+            TestResults.xcresult
+          if-no-files-found: ignore
