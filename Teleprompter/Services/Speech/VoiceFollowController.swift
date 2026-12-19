@@ -48,7 +48,7 @@ final class VoiceFollowController {
     init(text: String, tokenIndex: TokenIndex) {
         tracker = VoiceFollowTracker(tokens: tokenIndex.tokens)
         contextualStrings = Self.distinctiveWords(in: text, tokens: tokenIndex.tokens)
-        speech.onEvent = { [weak self] event in
+        speech.onEvent = { @Sendable [weak self] event in
             Task { @MainActor in
                 self?.handle(event)
             }
@@ -85,7 +85,7 @@ final class VoiceFollowController {
             let microphone = MicrophoneAudioSource()
             let speech = self.speech
             do {
-                try microphone.start { buffer in
+                try microphone.start { @Sendable buffer in
                     speech.append(buffer)
                 }
                 self.microphone = microphone
@@ -104,6 +104,14 @@ final class VoiceFollowController {
         microphone = nil
         status = .off
         recentWords = ""
+    }
+
+    /// Reports a problem found outside the recogniser (for example, the
+    /// camera has no microphone input), so the UI never shows "Listening"
+    /// while nothing is being heard.
+    func markUnavailable(_ reason: String) {
+        stop()
+        status = .unavailable(reason)
     }
 
     /// Stops following without stopping recognition, so resuming is instant.

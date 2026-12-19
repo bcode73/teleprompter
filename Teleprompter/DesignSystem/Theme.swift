@@ -104,6 +104,7 @@ struct SecondaryButtonStyle: ButtonStyle {
 struct GlassCircleButtonStyle: ButtonStyle {
     var diameter: CGFloat = 50
     var isActive = false
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -116,6 +117,7 @@ struct GlassCircleButtonStyle: ButtonStyle {
                     .environment(\.colorScheme, .dark)
             }
             .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5))
+            .opacity(isEnabled ? 1 : 0.4)
             .scaleEffect(configuration.isPressed ? 0.92 : 1)
             .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
             .contentShape(Circle())

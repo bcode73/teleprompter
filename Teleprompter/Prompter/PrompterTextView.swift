@@ -56,7 +56,12 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
     private var wasAtEnd = false
 
     private var lineHeight: CGFloat = 40
-    private var readingLineY: CGFloat { bounds.height * CGFloat(settings.readingLinePosition) }
+    /// Space at the top covered by the status bar / Dynamic Island; the
+    /// reading line is placed within the area below it.
+    private var topInset: CGFloat = 0
+    private var readingLineY: CGFloat {
+        topInset + max(0, bounds.height - topInset) * CGFloat(settings.readingLinePosition)
+    }
     private var minimumOffset: CGFloat { -textView.contentInset.top }
     private var maximumOffset: CGFloat {
         max(minimumOffset, textView.contentSize.height + textView.contentInset.bottom - textView.bounds.height)
@@ -72,6 +77,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
         var style: StyleKey
         var textWidthFraction: Double
         var readingLinePosition: Double
+        var topInset: CGFloat
     }
 
     /// Everything that requires re-laying out the text when changed.
@@ -171,6 +177,12 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
         }
     }
 
+    func setTopInset(_ inset: CGFloat) {
+        guard inset != topInset else { return }
+        topInset = inset
+        setNeedsLayout()
+    }
+
     func setMode(_ newMode: ScrollMode) {
         guard newMode != mode else { return }
         mode = newMode
@@ -231,7 +243,8 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
             size: bounds.size,
             style: style,
             textWidthFraction: settings.textWidthFraction,
-            readingLinePosition: settings.readingLinePosition
+            readingLinePosition: settings.readingLinePosition,
+            topInset: topInset
         )
         let previousLayout = lastLayout
         let anchorWord: Int? = (previousLayout != nil && previousLayout != layoutKey) ? wordIndexAtReadingLine() : nil
@@ -494,7 +507,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
     // MARK: - Text geometry
 
     /// Index of the first word on the line under the reading line.
-    private func wordIndexAtReadingLine() -> Int {
+    func wordIndexAtReadingLine() -> Int {
         guard textLength > 0, tokenIndex.count > 0 else { return 0 }
         let layoutManager = textView.layoutManager
         let y = textView.contentOffset.y + readingLineY

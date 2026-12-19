@@ -23,6 +23,8 @@ final class PrompterController {
     /// Called when the user finishes dragging the text (or uses rewind /
     /// fast-forward), with the index of the first word on the reading line.
     @ObservationIgnored var onManualReposition: ((Int) -> Void)?
+    /// Called whenever scrolling starts or stops (including a tap on the text).
+    @ObservationIgnored var onPlaybackChange: ((Bool) -> Void)?
 
     @ObservationIgnored private(set) weak var view: PrompterTextView?
 
@@ -49,11 +51,14 @@ final class PrompterController {
         }
         isPlaying = true
         view?.setPlaying(true)
+        onPlaybackChange?(true)
     }
 
     func pause() {
+        guard isPlaying else { return }
         isPlaying = false
         view?.setPlaying(false)
+        onPlaybackChange?(false)
     }
 
     func togglePlayback() {
@@ -90,6 +95,11 @@ final class PrompterController {
         setWordsPerMinute(wordsPerMinute + delta)
     }
 
+    /// Index of the first word on the reading line.
+    func readingWordIndex() -> Int {
+        view?.wordIndexAtReadingLine() ?? 0
+    }
+
     /// Voice Follow: the speaker has reached word `index`.
     func followVoice(toWord index: Int) {
         guard mode == .voice, isPlaying else { return }
@@ -109,8 +119,7 @@ final class PrompterController {
     func viewDidReachEnd() {
         isAtEnd = true
         if mode == .automatic {
-            isPlaying = false
-            view?.setPlaying(false)
+            pause()
         }
     }
 

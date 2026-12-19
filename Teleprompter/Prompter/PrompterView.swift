@@ -8,9 +8,13 @@ struct PrompterView: UIViewRepresentable {
     /// Whether the text is drawn over the camera preview (uses the background
     /// opacity setting) or fills the screen on its own.
     let isOverCamera: Bool
+    /// Height at the top hidden by the status bar or Dynamic Island, when the
+    /// view extends behind it.
+    var topInset: CGFloat = 0
 
     func makeUIView(context: Context) -> PrompterTextView {
         let view = PrompterTextView(frame: .zero)
+        view.setTopInset(topInset)
         view.configure(controller: controller)
         view.apply(settings: settings, isOverCamera: isOverCamera)
         view.accessibilityLabel = "Teleprompter text"
@@ -19,6 +23,7 @@ struct PrompterView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: PrompterTextView, context: Context) {
+        view.setTopInset(topInset)
         view.apply(settings: settings, isOverCamera: isOverCamera)
     }
 }
