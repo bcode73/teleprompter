@@ -483,3 +483,105 @@ final class TrimRangeTests: XCTestCase {
         XCTAssertEqual(range.end, 0.3, accuracy: 1e-9)
     }
 }
+
+final class LookLibraryTests: XCTestCase {
+
+    func testFavouritesToggleAndKeepCatalogueOrder() {
+        var library = LookLibrary()
+        library.toggleFavorite("social.tiktokPop")
+        library.toggleFavorite("cinematic.tealOrange")
+        library.toggleFavorite("not.a.preset")
+        XCTAssertEqual(library.favoriteIDs, ["social.tiktokPop", "cinematic.tealOrange"])
+        XCTAssertEqual(library.favoritePresets.map(\.id), ["cinematic.tealOrange", "social.tiktokPop"])
+        library.toggleFavorite("social.tiktokPop")
+        XCTAssertFalse(library.isFavorite("social.tiktokPop"))
+        XCTAssertTrue(library.isFavorite("cinematic.tealOrange"))
+    }
+
+    func testSavingAPresetSelectionKeepsItsLook() throws {
+        var library = LookLibrary()
+        var adjustments = LookAdjustments()
+        adjustments.exposure = 0.3
+        adjustments.grain = 0.2
+        let selection = LookSelection(source: .preset("cinematic.goldenHour"), intensity: 0.7, adjustments: adjustments)
+        let saved = try XCTUnwrap(library.saveCustomPreset(named: "  Warm Talk  ", from: selection))
+        XCTAssertEqual(saved.name, "Warm Talk")
+        XCTAssertEqual(saved.basePresetID, "cinematic.goldenHour")
+        XCTAssertEqual(saved.intensity, 0.7, accuracy: 1e-9)
+
+        // Selecting the custom preset renders the same grade as the original selection.
+        let original = try XCTUnwrap(selection.resolve(customPresets: []))
+        let custom = LookSelection(source: .custom(saved.id), intensity: saved.intensity)
+        let resolved = try XCTUnwrap(custom.resolve(customPresets: library.customPresets))
+        XCTAssertEqual(resolved, original)
+    }
+
+    func testSavingFromACustomPresetCombinesAdjustments() throws {
+        var library = LookLibrary()
+        var first = LookAdjustments()
+        first.contrast = 0.2
+        let saved = try XCTUnwrap(library.saveCustomPreset(
+            named: "Base",
+            from: LookSelection(source: .preset("industrial.steelBlue"), intensity: 1, adjustments: first)
+        ))
+        var more = LookAdjustments()
+        more.contrast = 0.1
+        more.saturation = -0.2
+        let derived = try XCTUnwrap(library.saveCustomPreset(
+            named: "Base",
+            from: LookSelection(source: .custom(saved.id), intensity: 0.5, adjustments: more)
+        ))
+        XCTAssertEqual(derived.name, "Base 2")
+        XCTAssertEqual(derived.basePresetID, "industrial.steelBlue")
+        XCTAssertEqual(derived.adjustments.contrast, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(derived.adjustments.saturation, -0.2, accuracy: 1e-9)
+        XCTAssertEqual(library.customPresets.map(\.id), [derived.id, saved.id])
+    }
+
+    func testNamesAreTrimmedDefaultedAndUnique() {
+        var library = LookLibrary()
+        let a = library.saveCustomPreset(named: "", from: .original)
+        let b = library.saveCustomPreset(named: "my look", from: .original)
+        let c = library.saveCustomPreset(named: String(repeating: "x", count: 80), from: .original)
+        XCTAssertEqual(a?.name, "My Look")
+        XCTAssertEqual(b?.name, "my look 2")
+        XCTAssertEqual(c?.name.count, LookLibrary.maximumNameLength)
+
+        library.renameCustomPreset(id: b!.id, to: "MY LOOK")
+        XCTAssertEqual(library.customPreset(withID: b!.id)?.name, "MY LOOK 2")
+        library.renameCustomPreset(id: b!.id, to: "Interview")
+        XCTAssertEqual(library.customPreset(withID: b!.id)?.name, "Interview")
+    }
+
+    func testLibraryIsCapped() {
+        var library = LookLibrary()
+        for index in 0..<LookLibrary.maximumCustomPresets {
+            XCTAssertNotNil(library.saveCustomPreset(named: "Look \(index)", from: .original))
+        }
+        XCTAssertFalse(library.canSaveMoreCustomPresets)
+        XCTAssertNil(library.saveCustomPreset(named: "One more", from: .original))
+    }
+
+    func testDeletingACustomPresetInvalidatesItsSelection() throws {
+        var library = LookLibrary()
+        let saved = try XCTUnwrap(library.saveCustomPreset(named: "Temp", from: LookSelection(source: .preset("cinematic.noir"))))
+        let selection = LookSelection(source: .custom(saved.id), intensity: 0.8)
+        XCTAssertEqual(library.validated(selection), selection)
+        library.deleteCustomPreset(id: saved.id)
+        XCTAssertEqual(library.validated(selection), .original)
+        XCTAssertEqual(library.validated(LookSelection(source: .preset("gone"))), .original)
+    }
+
+    func testRoundTripAndCorruptData() throws {
+        var library = LookLibrary()
+        library.toggleFavorite("cinematic.noir")
+        library.saveCustomPreset(named: "Saved", from: LookSelection(source: .preset("social.youtubeCreator"), intensity: 0.6))
+        let data = try XCTUnwrap(library.encoded())
+        XCTAssertEqual(LookLibrary.decode(from: data), library)
+        XCTAssertEqual(LookLibrary.decode(from: Data("nonsense".utf8)), LookLibrary())
+        XCTAssertEqual(LookLibrary.decode(from: nil), LookLibrary())
+
+        let messy = Data(#"{"favoriteIDs":["cinematic.noir","cinematic.noir","nope"]}"#.utf8)
+        XCTAssertEqual(LookLibrary.decode(from: messy).favoriteIDs, ["cinematic.noir"])
+    }
+}

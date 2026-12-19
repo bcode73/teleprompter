@@ -8,8 +8,8 @@ import TeleprompterCore
 /// teleprompter and Voice Follow.
 ///
 /// The teleprompter is a SwiftUI/UIKit overlay drawn on screen only. Video
-/// frames go straight from the camera to the file writer, so the script can
-/// never appear in a recording.
+/// frames go from the camera (through the selected look, if any) to the file
+/// writer, so the script can never appear in a recording.
 @MainActor
 @Observable
 final class StudioViewModel {
@@ -88,6 +88,13 @@ final class StudioViewModel {
     private(set) var scrollMode: ScrollMode
     private(set) var notice: Notice?
     private(set) var lastRecording: RecordingItem?
+    /// The colour look applied to the preview and the recording.
+    private(set) var look: LookSelection
+    /// Before/after split view in the preview.
+    private(set) var isComparing = false
+    private(set) var zoomFactor: CGFloat = 1
+    /// Resolutions and frame rates the current camera supports.
+    private(set) var supportedFormats: [VideoResolution: [FrameRateOption]] = [:]
 
     var isRecording: Bool {
         switch recordingState {
@@ -103,10 +110,25 @@ final class StudioViewModel {
 
     var canRecord: Bool { camera != nil && cameraState == .running }
 
+    /// Looks, zoom and quality can only change between recordings.
+    var canChangeCaptureOptions: Bool {
+        canRecord && !isRecording && !isCountingDown && !isSwitchingCamera
+    }
+
+    var access: FeatureAccess { entitlements.access }
+    var lookTitle: String { looks.title(for: look) }
+    var hasActiveLook: Bool { looks.resolve(look) != nil }
+    var zoomRange: ClosedRange<CGFloat> { activeFormat?.zoomRange ?? 1...1 }
+
     let rotation = CaptureRotationTracker()
     @ObservationIgnored private let preferences: PreferencesStore
     @ObservationIgnored private let library: RecordingLibrary
     @ObservationIgnored private let permissions: PermissionCenter
+    @ObservationIgnored private let entitlements: EntitlementStore
+    @ObservationIgnored private let looks: LooksStore
+    @ObservationIgnored private var pinchStartZoom: CGFloat?
+    /// The frame rate last asked of the camera (after the grading budget).
+    @ObservationIgnored private var configuredFrameRate: FrameRateOption?
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var isShutDown = false
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
@@ -121,7 +143,9 @@ final class StudioViewModel {
         mode: SessionMode,
         preferences: PreferencesStore,
         library: RecordingLibrary,
-        permissions: PermissionCenter
+        permissions: PermissionCenter,
+        entitlements: EntitlementStore,
+        looks: LooksStore
     ) {
         let settings = preferences.teleprompter
         self.mode = mode
@@ -129,12 +153,21 @@ final class StudioViewModel {
         self.preferences = preferences
         self.library = library
         self.permissions = permissions
-        let prompter = PrompterController(text: text, mode: settings.scrollMode, wordsPerMinute: settings.wordsPerMinute)
+        self.entitlements = entitlements
+        self.looks = looks
+        let access = entitlements.access
+        // Voice Follow may not be included in the user's plan.
+        let scrollMode = access.isAvailable(scrollMode: settings.scrollMode) ? settings.scrollMode : .automatic
+        let prompter = PrompterController(text: text, mode: scrollMode, wordsPerMinute: settings.wordsPerMinute)
         self.prompter = prompter
         self.voice = VoiceFollowController(text: text, tokenIndex: prompter.tokenIndex)
-        self.camera = mode == .recordVideo ? CameraService() : nil
+        let camera = mode == .recordVideo ? CameraService() : nil
+        self.camera = camera
         self.cameraPosition = preferences.recording.camera
-        self.scrollMode = settings.scrollMode
+        self.scrollMode = scrollMode
+        let look = access.sanitized(looks.library.validated(preferences.preferences.look))
+        self.look = look
+        camera?.grader.update(looks.resolve(look))
 
         prompter.onPlaybackChange = { [weak self] isPlaying in
             self?.prompterPlaybackChanged(isPlaying)
@@ -243,40 +276,177 @@ final class StudioViewModel {
         }
     }
 
+    /// The recording settings the user's plan allows.
+    private var allowedRecordingSettings: RecordingSettings {
+        access.sanitized(preferences.recording)
+    }
+
+    /// The frame rate to capture at: graded 4K is limited to 30 fps.
+    private func budgetedFrameRate(for settings: RecordingSettings) -> FrameRateOption {
+        CaptureBudget.frameRate(requested: settings.frameRate, resolution: settings.resolution, isGrading: hasActiveLook)
+    }
+
     private func configureCamera(includeAudio: Bool) async {
         guard let camera else { return }
-        let recording = preferences.recording
+        let recording = allowedRecordingSettings
+        let frameRate = budgetedFrameRate(for: recording)
         let configuration = CameraService.Configuration(
             position: cameraPosition,
             resolution: recording.resolution,
-            frameRate: recording.frameRate,
+            frameRate: frameRate,
             codec: recording.codec,
             stabilization: recording.stabilization
         )
+        // Hold the last frame on screen while the camera changes, so the
+        // old camera's frames are never shown mirrored the new way.
+        camera.preview.setEnabled(false)
         do {
             let format = try await camera.configure(configuration, includeAudio: includeAudio)
             activeFormat = format
+            configuredFrameRate = frameRate
+            requestedResolution = recording.resolution
             isTorchOn = false
+            zoomFactor = format.zoomRange.lowerBound
+            supportedFormats = CameraService.supportedOptions(for: cameraPosition)
             rotation.update(device: format.device)
+            camera.preview.setMirrored(cameraPosition == .front)
+            camera.preview.setEnabled(true)
             await camera.start()
             cameraState = .running
             if format.isFallback {
-                let requested = "\(recording.resolution.title) at \(recording.frameRate.title)"
+                let requested = "\(recording.resolution.title) at \(frameRate.title)"
                 showNotice(.info, "\(requested) isn't available on the \(cameraPosition.title.lowercased()) camera. Recording in \(format.summary).")
+            } else if frameRate != recording.frameRate {
+                showNotice(.info, "With a look applied, 4K records at up to 30 fps so every frame can be graded live.")
             }
         } catch {
+            camera.preview.setEnabled(true)
             activeFormat = nil
+            configuredFrameRate = nil
             cameraState = .failed(error.localizedDescription)
         }
     }
 
-    /// Called once the preview layer exists, so the rotation tracker can
-    /// keep it level.
-    func previewLayerReady(_ layer: AVCaptureVideoPreviewLayer) {
-        rotation.setPreviewLayer(layer)
+    /// Reconfigures the camera if the frame rate it should use has changed
+    /// (a look was turned on or off at 4K, or the quality was changed).
+    private func reconfigureIfNeeded() async {
+        guard canChangeCaptureOptions, let format = activeFormat else { return }
+        let recording = allowedRecordingSettings
+        let wantedRate = budgetedFrameRate(for: recording)
+        let changed = wantedRate != configuredFrameRate || recording.resolution != requestedResolution
+        guard changed else { return }
+        isSwitchingCamera = true
+        await configureCamera(includeAudio: format.hasAudio)
+        isSwitchingCamera = false
+    }
+
+    @ObservationIgnored private var requestedResolution: VideoResolution?
+
+    /// Called once the preview view exists, so the rotation tracker can
+    /// follow the interface orientation.
+    func previewLayerReady(_ layer: CALayer) {
+        guard let camera else { return }
+        rotation.setPreview(layer: layer, renderer: camera.preview)
         if let device = activeFormat?.device {
             rotation.update(device: device)
         }
+    }
+
+    // MARK: - Looks
+
+    /// Applies a look to the preview and to future recordings.
+    func setLook(_ selection: LookSelection) {
+        guard !isRecording, !isCountingDown else { return }
+        let allowed = access.sanitized(looks.library.validated(selection))
+        guard allowed != look else { return }
+        look = allowed
+        preferences.preferences.look = allowed
+        let resolved = looks.resolve(allowed)
+        camera?.grader.update(resolved)
+        if resolved == nil {
+            setComparing(false)
+        }
+        Task { await reconfigureIfNeeded() }
+    }
+
+    /// Re-applies the current look after the saved looks change (a custom
+    /// look was edited or deleted).
+    func refreshLook() {
+        let validated = access.sanitized(looks.library.validated(look))
+        if validated != look {
+            look = validated
+            preferences.preferences.look = validated
+        }
+        camera?.grader.update(looks.resolve(validated))
+        if !hasActiveLook {
+            setComparing(false)
+        }
+    }
+
+    func setComparing(_ comparing: Bool) {
+        isComparing = comparing && hasActiveLook && !isRecording
+        camera?.preview.setCompareMode(isComparing ? .split : .off)
+    }
+
+    /// A small frame of what the camera sees, for look thumbnails.
+    func previewSnapshot() async -> CGImage? {
+        guard let camera, cameraState == .running else { return nil }
+        return await camera.preview.requestSnapshot(maxDimension: 360)
+    }
+
+    // MARK: - Zoom
+
+    func setZoom(_ factor: CGFloat, animated: Bool) {
+        guard let camera, activeFormat?.canZoom == true else { return }
+        let range = zoomRange
+        let clamped = min(max(factor, range.lowerBound), range.upperBound)
+        guard abs(clamped - zoomFactor) > 0.001 else { return }
+        zoomFactor = clamped
+        camera.setZoom(clamped, animated: animated)
+    }
+
+    func pinchChanged(by magnification: CGFloat) {
+        if pinchStartZoom == nil {
+            pinchStartZoom = zoomFactor
+        }
+        setZoom((pinchStartZoom ?? zoomFactor) * magnification, animated: false)
+    }
+
+    func pinchEnded() {
+        pinchStartZoom = nil
+    }
+
+    /// The zoom button: 1× ↔ 2× (or the most the camera allows).
+    func toggleZoom() {
+        let range = zoomRange
+        let target = zoomFactor < 1.95 ? min(2, range.upperBound) : range.lowerBound
+        setZoom(target, animated: true)
+    }
+
+    // MARK: - Quality
+
+    func isSupported(resolution: VideoResolution) -> Bool {
+        supportedFormats[resolution] != nil
+    }
+
+    func isSupported(frameRate: FrameRateOption, at resolution: VideoResolution) -> Bool {
+        supportedFormats[resolution]?.contains(frameRate) == true
+    }
+
+    /// Changes the recording quality and restarts the camera with it.
+    func setQuality(resolution: VideoResolution, frameRate: FrameRateOption) {
+        guard canChangeCaptureOptions else { return }
+        guard access.isAvailable(resolution: resolution), access.isAvailable(frameRate: frameRate) else { return }
+        var recording = preferences.recording
+        recording.resolution = resolution
+        // Keep a frame rate this camera supports at the new resolution.
+        if let rates = supportedFormats[resolution], !rates.contains(frameRate) {
+            recording.frameRate = rates.filter { access.isAvailable(frameRate: $0) }.min { abs($0.rawValue - frameRate.rawValue) < abs($1.rawValue - frameRate.rawValue) } ?? frameRate
+        } else {
+            recording.frameRate = frameRate
+        }
+        preferences.recording = recording
+        Task { await reconfigureIfNeeded() }
     }
 
     func switchCamera() async {
@@ -381,6 +551,8 @@ final class StudioViewModel {
             recordingState = .idle
             return
         }
+        // The preview shows exactly what's recorded while recording.
+        setComparing(false)
         let url = library.makeTemporaryRecordingURL()
         let angle = rotation.captureAngle
         do {
@@ -499,7 +671,7 @@ final class StudioViewModel {
     // MARK: - Scrolling and Voice Follow
 
     func setScrollMode(_ newMode: ScrollMode) async {
-        guard newMode != scrollMode else { return }
+        guard newMode != scrollMode, access.isAvailable(scrollMode: newMode) else { return }
         scrollMode = newMode
         preferences.teleprompter.scrollMode = newMode
         prompter.setMode(newMode)

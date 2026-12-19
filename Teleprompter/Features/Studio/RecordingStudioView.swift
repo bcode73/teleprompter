@@ -23,6 +23,7 @@ struct RecordingStudioView: View {
     @State private var confirmsExit = false
     @State private var isClosing = false
     @State private var reviewItem: RecordingItem?
+    @State private var showsLooks = false
 
     init(model: StudioViewModel) {
         _model = State(initialValue: model)
@@ -74,13 +75,21 @@ struct RecordingStudioView: View {
                         RecordingTimerPill(model: model)
                             .onTapGesture { revealControls() }
                     }
-                    if !controlsHidden {
+                    if showsLooks {
+                        looksPanel
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else if !controlsHidden {
+                        if showsCamera, model.cameraState == .running {
+                            captureChips
+                                .transition(.opacity)
+                        }
                         controlPanel
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
                 .padding(.bottom, Theme.Spacing.xs)
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: controlsHidden)
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsLooks)
                 .animation(.easeInOut(duration: 0.25), value: model.notice)
             }
         }
@@ -103,6 +112,7 @@ struct RecordingStudioView: View {
         }
         .onChange(of: model.recordingState) { _, state in
             if state != .recording { controlsHidden = false }
+            if state != .idle { showsLooks = false }
             lastInteraction = .now
         }
         .confirmationDialog("Stop recording?", isPresented: $confirmsExit, titleVisibility: .visible) {
@@ -132,9 +142,20 @@ struct RecordingStudioView: View {
     @ViewBuilder
     private var backdrop: some View {
         if let camera = model.camera {
-            CameraPreviewView(session: camera.session) { layer in
+            LiveCameraPreview(renderer: camera.preview) { layer in
                 model.previewLayerReady(layer)
             }
+            .overlay {
+                if model.isComparing {
+                    CompareDivider()
+                        .allowsHitTesting(false)
+                }
+            }
+            .gesture(
+                MagnifyGesture()
+                    .onChanged { value in model.pinchChanged(by: value.magnification) }
+                    .onEnded { _ in model.pinchEnded() }
+            )
         } else {
             Color(settings.backgroundColor)
         }
@@ -360,6 +381,19 @@ struct RecordingStudioView: View {
                 .accessibilityHint(model.activeFormat?.hasTorch == true ? "" : "Not available on this camera")
             }
 
+            if showsCamera, !model.isRecording {
+                Button {
+                    lastInteraction = .now
+                    showsLooks = true
+                } label: {
+                    Image(systemName: "camera.filters")
+                }
+                .buttonStyle(GlassCircleButtonStyle(diameter: 46, isActive: model.hasActiveLook))
+                .disabled(!model.canChangeCaptureOptions)
+                .accessibilityLabel("Looks")
+                .accessibilityValue(model.lookTitle)
+            }
+
             Button {
                 showsSettings = true
             } label: {
@@ -367,6 +401,125 @@ struct RecordingStudioView: View {
             }
             .buttonStyle(GlassCircleButtonStyle(diameter: 46))
             .accessibilityLabel("Teleprompter settings")
+        }
+    }
+
+    // MARK: - Looks, zoom and quality
+
+    private var looksPanel: some View {
+        LookPickerView(
+            selection: model.look,
+            onChange: { model.setLook($0) },
+            thumbnailSource: { await model.previewSnapshot() },
+            isComparing: model.isComparing,
+            onCompareChange: { model.setComparing($0) },
+            onDone: {
+                model.setComparing(false)
+                showsLooks = false
+            }
+        )
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.s)
+        .frame(maxWidth: 780)
+    }
+
+    /// Quality, current look and zoom, just above the controls.
+    private var captureChips: some View {
+        HStack(spacing: Theme.Spacing.xs) {
+            if !model.isRecording {
+                qualityMenu
+                if model.hasActiveLook {
+                    Button {
+                        showsLooks = true
+                    } label: {
+                        Label(model.lookTitle, systemImage: "camera.filters")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(StudioChipStyle())
+                    .disabled(!model.canChangeCaptureOptions)
+                    .accessibilityLabel("Look: \(model.lookTitle)")
+                }
+            }
+            if model.activeFormat?.canZoom == true {
+                Button {
+                    lastInteraction = .now
+                    model.toggleZoom()
+                } label: {
+                    Text(Self.zoomLabel(model.zoomFactor))
+                        .monospacedDigit()
+                }
+                .buttonStyle(StudioChipStyle(isActive: model.zoomFactor > model.zoomRange.lowerBound + 0.01))
+                .accessibilityLabel("Zoom")
+                .accessibilityValue(Self.zoomLabel(model.zoomFactor))
+                .accessibilityHint("Switches between 1× and 2×. Pinch the preview to zoom freely.")
+            }
+        }
+        .padding(.horizontal, Theme.Spacing.m)
+    }
+
+    static func zoomLabel(_ factor: CGFloat) -> String {
+        let rounded = (factor * 10).rounded() / 10
+        if abs(rounded - rounded.rounded()) < 0.05 {
+            return "\(Int(rounded.rounded()))×"
+        }
+        return String(format: "%.1f×", rounded)
+    }
+
+    private var qualityMenu: some View {
+        let recording = preferences.recording
+        let access = model.access
+        let resolution = model.activeFormat?.resolution ?? recording.resolution
+        return Menu {
+            Section("Resolution") {
+                ForEach(VideoResolution.allCases.sorted(by: >), id: \.self) { option in
+                    Button {
+                        model.setQuality(resolution: option, frameRate: recording.frameRate)
+                    } label: {
+                        qualityLabel(
+                            option.title,
+                            isSelected: option == recording.resolution,
+                            isLocked: !access.isAvailable(resolution: option) && access.showsProBadges
+                        )
+                    }
+                    .disabled(!model.isSupported(resolution: option) || !access.isAvailable(resolution: option))
+                }
+            }
+            Section("Frame Rate") {
+                ForEach(FrameRateOption.allCases, id: \.self) { option in
+                    Button {
+                        model.setQuality(resolution: recording.resolution, frameRate: option)
+                    } label: {
+                        qualityLabel(
+                            option.title,
+                            isSelected: option == recording.frameRate,
+                            isLocked: !access.isAvailable(frameRate: option) && access.showsProBadges
+                        )
+                    }
+                    .disabled(!model.isSupported(frameRate: option, at: recording.resolution) || !access.isAvailable(frameRate: option))
+                }
+            }
+            if model.hasActiveLook && recording.resolution == .uhd4K {
+                Text("With a look, 4K records at up to 30 fps.")
+            }
+        } label: {
+            Text("\(resolution.shortTitle) · \(model.activeFormat?.frameRate ?? recording.frameRate.rawValue)")
+                .monospacedDigit()
+        }
+        .menuStyle(.button)
+        .buttonStyle(StudioChipStyle())
+        .disabled(!model.canChangeCaptureOptions)
+        .accessibilityLabel("Recording quality")
+        .accessibilityValue(model.activeFormat?.summary ?? "")
+    }
+
+    @ViewBuilder
+    private func qualityLabel(_ title: String, isSelected: Bool, isLocked: Bool) -> some View {
+        if isSelected {
+            Label(title, systemImage: "checkmark")
+        } else if isLocked {
+            Label(title + " (Pro)", systemImage: "lock.fill")
+        } else {
+            Text(title)
         }
     }
 
@@ -483,7 +636,7 @@ struct RecordingStudioView: View {
             isRecording: model.recordingState == .recording,
             enabled: hidesControlsWhileRecording,
             lastInteraction: lastInteraction,
-            isSheetOpen: showsSettings || confirmsExit
+            isSheetOpen: showsSettings || confirmsExit || showsLooks
         )
     }
 
@@ -514,6 +667,58 @@ struct RecordingStudioView: View {
 }
 
 // MARK: - Components
+
+/// A small capsule button over the camera (quality, look, zoom).
+private struct StudioChipStyle: ButtonStyle {
+    var isActive = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(isActive ? Color.yellow : Color.white)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(Capsule().fill(Color.black.opacity(0.25)))
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+            .contentShape(Capsule())
+    }
+}
+
+/// The before/after line drawn over the preview while comparing.
+private struct CompareDivider: View {
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                Rectangle()
+                    .fill(Color.white)
+                    .frame(width: 2, height: proxy.size.height)
+                    .shadow(color: .black.opacity(0.5), radius: 2)
+                    .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
+                HStack {
+                    label("Before")
+                    Spacer()
+                    label("After")
+                }
+                .padding(.horizontal, Theme.Spacing.m)
+                .position(x: proxy.size.width / 2, y: proxy.size.height * 0.55)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityElement()
+        .accessibilityLabel("Comparing: original on the left, look on the right")
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(.black.opacity(0.45), in: Capsule())
+    }
+}
 
 /// "● 1:23" while recording; stays visible when the controls are hidden.
 private struct RecordingTimerPill: View {

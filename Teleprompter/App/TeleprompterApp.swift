@@ -13,6 +13,7 @@ struct TeleprompterApp: App {
                 .environment(services.recordings)
                 .environment(services.permissions)
                 .environment(services.entitlements)
+                .environment(services.looks)
                 .preferredColorScheme(services.preferences.colorScheme)
                 .task {
                     await services.recordings.load()

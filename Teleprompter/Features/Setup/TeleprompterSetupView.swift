@@ -10,6 +10,8 @@ struct TeleprompterSetupView: View {
     @Environment(PreferencesStore.self) private var preferences
     @Environment(RecordingLibrary.self) private var library
     @Environment(PermissionCenter.self) private var permissions
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(LooksStore.self) private var looks
     @Environment(\.modelContext) private var modelContext
 
     @AppStorage("setup.sessionMode") private var sessionMode: StudioViewModel.SessionMode = .recordVideo
@@ -270,7 +272,9 @@ struct TeleprompterSetupView: View {
             mode: sessionMode,
             preferences: preferences,
             library: library,
-            permissions: permissions
+            permissions: permissions,
+            entitlements: entitlements,
+            looks: looks
         )
     }
 

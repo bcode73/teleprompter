@@ -1,9 +1,15 @@
 import AVFoundation
+import CoreImage
 import UIKit
 import TeleprompterCore
 
 /// Owns the capture session: camera and microphone inputs, video and audio
 /// data outputs, and the movie writer.
+///
+/// Every camera frame goes to the movie writer and to the on-screen preview.
+/// When a look is selected, `grader` applies it to both: the preview shows
+/// exactly what is recorded, and the file contains the graded footage. The
+/// teleprompter is never part of these frames.
 ///
 /// Threading: session configuration runs on `sessionQueue` (it can block),
 /// sample buffers arrive on `outputQueue`, which also owns the writer. Public
@@ -29,9 +35,15 @@ final class CameraService: NSObject, @unchecked Sendable {
         let hasTorch: Bool
         /// True when the requested resolution or frame rate wasn't available.
         let isFallback: Bool
+        /// Zoom factors this camera allows (1 is no zoom).
+        let zoomRange: ClosedRange<CGFloat>
 
         var summary: String { "\(resolution.title) · \(frameRate) fps" }
+        var canZoom: Bool { zoomRange.upperBound > zoomRange.lowerBound + 0.01 }
     }
+
+    /// Digital zoom beyond this looks poor; the camera may allow far more.
+    static let maximumZoomFactor: CGFloat = 10
 
     enum Event {
         case interrupted(String)
@@ -60,6 +72,10 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     let session = AVCaptureSession()
+    /// The look applied to the preview and the recording. Thread-safe.
+    let grader = GradeRenderer()
+    /// Draws the live preview. Thread-safe.
+    let preview = CameraPreviewRenderer()
 
     /// Called on the main thread.
     var onEvent: ((Event) -> Void)?
@@ -79,6 +95,7 @@ final class CameraService: NSObject, @unchecked Sendable {
     private var writer: MovieWriter?
     private var audioSampleHandler: ((CMSampleBuffer) -> Void)?
     private var outputHasAudio = false
+    private var frameNumber: UInt32 = 0
 
     override init() {
         super.init()
@@ -174,6 +191,9 @@ final class CameraService: NSObject, @unchecked Sendable {
 
         session.beginConfiguration()
         defer { session.commitConfiguration() }
+        // Keep standard (Rec. 709) colour so the preview, the grading and the
+        // file all agree.
+        session.automaticallyConfiguresCaptureDeviceForWideColor = false
 
         // Camera input.
         if let existing = videoInput {
@@ -197,8 +217,9 @@ final class CameraService: NSObject, @unchecked Sendable {
         // Outputs (added once).
         if !session.outputs.contains(videoOutput) {
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
-            // Keep every frame while recording; the writer is fast enough.
-            videoOutput.alwaysDiscardsLateVideoFrames = false
+            // If grading ever falls behind, drop a frame rather than queue
+            // them up (which would grow memory and latency).
+            videoOutput.alwaysDiscardsLateVideoFrames = true
             videoOutput.setSampleBufferDelegate(self, queue: outputQueue)
             if session.canAddOutput(videoOutput) {
                 session.addOutput(videoOutput)
@@ -224,6 +245,14 @@ final class CameraService: NSObject, @unchecked Sendable {
         let frameDuration = CMTime(value: 1, timescale: CMTimeScale(selection.frameRate))
         device.activeVideoMinFrameDuration = frameDuration
         device.activeVideoMaxFrameDuration = frameDuration
+        if selection.format.supportedColorSpaces.contains(.sRGB) {
+            device.activeColorSpace = .sRGB
+        }
+        let zoomRange = Self.zoomRange(for: device)
+        if device.isRampingVideoZoom {
+            device.cancelVideoZoomRamp()
+        }
+        device.videoZoomFactor = zoomRange.lowerBound
         if device.isFocusModeSupported(.continuousAutoFocus) {
             device.focusMode = .continuousAutoFocus
         }
@@ -262,8 +291,15 @@ final class CameraService: NSObject, @unchecked Sendable {
             hasAudio: hasAudio,
             hasTorch: device.hasTorch,
             isFallback: selection.resolution != configuration.resolution
-                || selection.frameRate != configuration.frameRate.framesPerSecond
+                || selection.frameRate != configuration.frameRate.framesPerSecond,
+            zoomRange: zoomRange
         )
+    }
+
+    private static func zoomRange(for device: AVCaptureDevice) -> ClosedRange<CGFloat> {
+        let lower = max(1, device.minAvailableVideoZoomFactor)
+        let upper = max(lower, min(device.maxAvailableVideoZoomFactor, maximumZoomFactor))
+        return lower...upper
     }
 
     // MARK: - Running
@@ -311,6 +347,25 @@ final class CameraService: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Zooms within the camera's range. `animated` ramps smoothly (for
+    /// buttons); pinching sets the factor directly.
+    func setZoom(_ factor: CGFloat, animated: Bool) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            let range = Self.zoomRange(for: device)
+            let clamped = min(max(factor, range.lowerBound), range.upperBound)
+            if animated {
+                device.ramp(toVideoZoomFactor: clamped, withRate: 6)
+            } else {
+                if device.isRampingVideoZoom {
+                    device.cancelVideoZoomRamp()
+                }
+                device.videoZoomFactor = clamped
+            }
+            device.unlockForConfiguration()
+        }
+    }
+
     /// Receives every microphone sample buffer (for Voice Follow), on the
     /// output queue. Pass nil to stop.
     func setAudioSampleHandler(_ handler: ((CMSampleBuffer) -> Void)?) {
@@ -321,6 +376,8 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // MARK: - Recording
 
+    /// Starts writing to `url`. If `grader` has a look, every frame is
+    /// recorded with it; the choice holds until the recording stops.
     /// - Parameter rotationAngle: Degrees clockwise to rotate the sensor's
     ///   landscape image to be level, from `AVCaptureDevice.RotationCoordinator`.
     func startRecording(to url: URL, rotationAngle: CGFloat, codec: VideoCodecOption) async throws {
@@ -337,12 +394,21 @@ final class CameraService: NSObject, @unchecked Sendable {
                         ? self.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov) as? [String: Any]
                         : nil
                     let radians = rotationAngle * .pi / 180
+                    var renderedSize: CGSize?
+                    if self.grader.isActive {
+                        guard let width = videoSettings[AVVideoWidthKey] as? Int,
+                              let height = videoSettings[AVVideoHeightKey] as? Int else {
+                            throw CameraError.recordingSetupFailed
+                        }
+                        renderedSize = CGSize(width: width, height: height)
+                    }
                     self.writer = try MovieWriter(
                         url: url,
                         videoSettings: videoSettings,
                         audioSettings: audioSettings,
                         transform: CGAffineTransform(rotationAngle: radians),
-                        frameRate: self.activeFrameRate
+                        frameRate: self.activeFrameRate,
+                        renderedFrameSize: renderedSize
                     )
                     continuation.resume()
                 } catch {
@@ -425,10 +491,48 @@ final class CameraService: NSObject, @unchecked Sendable {
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         if output === videoOutput {
-            writer?.appendVideo(sampleBuffer)
+            handleVideo(sampleBuffer)
         } else if output === audioOutput {
             writer?.appendAudio(sampleBuffer)
             audioSampleHandler?(sampleBuffer)
+        }
+    }
+
+    /// Records the frame (graded if the recording uses a look), then draws
+    /// the preview. The recording comes first so a busy GPU drops preview
+    /// frames, never recorded ones.
+    private func handleVideo(_ sampleBuffer: CMSampleBuffer) {
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        frameNumber &+= 1
+        let number = frameNumber
+        autoreleasepool {
+            if let writer {
+                if writer.rendersFrames {
+                    let grader = self.grader
+                    writer.appendRenderedVideo(at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) { destination in
+                        Self.renderGraded(pixelBuffer, into: destination, grader: grader, frameNumber: number)
+                    }
+                } else {
+                    writer.appendVideo(sampleBuffer)
+                }
+            }
+            preview.render(CIImage(cvPixelBuffer: pixelBuffer), grader: grader, frameNumber: number)
+        }
+    }
+
+    /// Renders one full-resolution graded frame and waits for the GPU, so
+    /// the buffer is complete before it is handed to the encoder.
+    private static func renderGraded(_ source: CVPixelBuffer, into destination: CVPixelBuffer, grader: GradeRenderer, frameNumber: UInt32) -> Bool {
+        let image = CIImage(cvPixelBuffer: source)
+        let graded = grader.apply(to: image, grainSeed: frameNumber)
+        let target = CIRenderDestination(pixelBuffer: destination)
+        target.colorSpace = GradingContext.videoColorSpace
+        do {
+            let task = try GradingContext.context.startTask(toRender: graded, from: image.extent, to: target, at: .zero)
+            _ = try task.waitUntilCompleted()
+            return true
+        } catch {
+            return false
         }
     }
 }

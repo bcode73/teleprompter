@@ -21,6 +21,10 @@ struct MediaTime: TimelineTime {
 /// on-screen view and never reaches these buffers, so it can't appear in the
 /// recording.
 ///
+/// Two ways to write video: camera sample buffers as they are, or, when a
+/// look is applied, frames rendered by the caller into buffers from the
+/// writer's pool (`rendersFrames`). The choice is fixed per recording.
+///
 /// Pausing drops samples and `PausableTimeline` closes the gap on resume,
 /// producing one continuous file. Not thread-safe: use from the camera's
 /// sample-buffer queue only.
@@ -49,27 +53,52 @@ final class MovieWriter {
     private let writer: AVAssetWriter
     private let videoInput: AVAssetWriterInput
     private let audioInput: AVAssetWriterInput?
+    private let adaptor: AVAssetWriterInputPixelBufferAdaptor?
+    private let renderedFrameAttributes: [String: Any]?
+    private var fallbackPool: CVPixelBufferPool?
     private let frameDuration: MediaTime
     private var timeline = PausableTimeline<MediaTime>()
     private var isFinishing = false
 
+    /// - Parameter renderedFrameSize: Pass the frame size to write frames
+    ///   rendered with `appendRenderedVideo`; nil to write camera buffers.
     init(
         url: URL,
         videoSettings: [String: Any],
         audioSettings: [String: Any]?,
         transform: CGAffineTransform,
-        frameRate: Int
+        frameRate: Int,
+        renderedFrameSize: CGSize? = nil
     ) throws {
         try? FileManager.default.removeItem(at: url)
         self.url = url
         writer = try AVAssetWriter(outputURL: url, fileType: .mov)
 
-        let video = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings)
+        var settings = videoSettings
+        if renderedFrameSize != nil, settings[AVVideoColorPropertiesKey] == nil {
+            settings[AVVideoColorPropertiesKey] = Self.rec709ColorProperties
+        }
+        let video = AVAssetWriterInput(mediaType: .video, outputSettings: settings)
         video.expectsMediaDataInRealTime = true
         video.transform = transform
         guard writer.canAdd(video) else { throw WriterError.cannotAddInput }
         writer.add(video)
         videoInput = video
+
+        if let size = renderedFrameSize {
+            let attributes: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: Int(size.width),
+                kCVPixelBufferHeightKey as String: Int(size.height),
+                kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+            ]
+            adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: video, sourcePixelBufferAttributes: attributes)
+            renderedFrameAttributes = attributes
+        } else {
+            adaptor = nil
+            renderedFrameAttributes = nil
+        }
 
         if let audioSettings {
             let audio = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings)
@@ -100,11 +129,20 @@ final class MovieWriter {
 
     var hasFailed: Bool { writer.status == .failed }
 
+    /// True when video frames must be supplied with `appendRenderedVideo`.
+    var rendersFrames: Bool { adaptor != nil }
+
+    static let rec709ColorProperties: [String: Any] = [
+        AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+        AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+        AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+    ]
+
     func pause() { timeline.pause() }
     func resume() { timeline.resume() }
 
     func appendVideo(_ sampleBuffer: CMSampleBuffer) {
-        guard !isFinishing, writer.status == .writing, videoInput.isReadyForMoreMediaData else { return }
+        guard adaptor == nil, !isFinishing, writer.status == .writing, videoInput.isReadyForMoreMediaData else { return }
         let time = MediaTime(time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
         switch timeline.processVideo(at: time, frameDuration: frameDuration) {
         case .drop:
@@ -114,6 +152,25 @@ final class MovieWriter {
                 writer.startSession(atSourceTime: adjusted.time)
             }
             append(sampleBuffer, at: adjusted.time, to: videoInput)
+        }
+    }
+
+    /// Writes a frame the caller renders into a buffer from the writer's
+    /// pool. `render` runs only when the frame will actually be written (not
+    /// while paused or when the encoder is busy), so no work is wasted; it
+    /// returns false if rendering failed.
+    func appendRenderedVideo(at presentationTime: CMTime, render: (CVPixelBuffer) -> Bool) {
+        guard let adaptor, !isFinishing, writer.status == .writing, videoInput.isReadyForMoreMediaData else { return }
+        switch timeline.processVideo(at: MediaTime(time: presentationTime), frameDuration: frameDuration) {
+        case .drop:
+            return
+        case .write(let adjusted, let startsSession):
+            if startsSession {
+                writer.startSession(atSourceTime: adjusted.time)
+            }
+            guard let buffer = makeRenderBuffer(), render(buffer) else { return }
+            Self.tagRec709(buffer)
+            adaptor.append(buffer, withPresentationTime: adjusted.time)
         }
     }
 
@@ -156,6 +213,29 @@ final class MovieWriter {
     }
 
     // MARK: - Private
+
+    private func makeRenderBuffer() -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        if let pool = adaptor?.pixelBufferPool {
+            CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &buffer)
+            if let buffer { return buffer }
+        }
+        // The adaptor's pool can be missing on some configurations; keep a
+        // pool of our own with the same attributes.
+        if fallbackPool == nil, let attributes = renderedFrameAttributes {
+            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &fallbackPool)
+        }
+        guard let fallbackPool else { return nil }
+        CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, fallbackPool, &buffer)
+        return buffer
+    }
+
+    /// Rendered frames are Rec. 709, like the camera's own buffers.
+    static func tagRec709(_ buffer: CVPixelBuffer) {
+        CVBufferSetAttachment(buffer, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+    }
 
     private func append(_ sampleBuffer: CMSampleBuffer, at time: CMTime, to input: AVAssetWriterInput) {
         let original = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)

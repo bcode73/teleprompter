@@ -66,7 +66,7 @@ struct StudioSettingsSheet: View {
                         Text("Recording")
                     } footer: {
                         if let format = model.activeFormat {
-                            Text("Recording in \(format.summary) with the \(model.cameraPosition.title.lowercased()) camera\(format.hasAudio ? "" : ", without sound"). Change quality in Settings.")
+                            Text("Recording in \(format.summary) with the \(model.cameraPosition.title.lowercased()) camera\(format.hasAudio ? "" : ", without sound"). Change quality with the button above the controls.")
                         }
                     }
                 }

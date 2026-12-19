@@ -85,6 +85,15 @@ public enum VideoResolution: String, Codable, CaseIterable, Sendable, Comparable
         }
     }
 
+    /// For compact controls: "720p", "1080p", "4K".
+    public var shortTitle: String {
+        switch self {
+        case .hd720: return "720p"
+        case .hd1080: return "1080p"
+        case .uhd4K: return "4K"
+        }
+    }
+
     private var order: Int {
         switch self {
         case .hd720: return 0

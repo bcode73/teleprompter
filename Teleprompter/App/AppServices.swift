@@ -10,6 +10,7 @@ final class AppServices {
     let recordings: RecordingLibrary
     let permissions: PermissionCenter
     let entitlements: EntitlementStore
+    let looks: LooksStore
     let modelContainer: ModelContainer
     /// Set when the script database could not be opened and the app fell back
     /// to temporary in-memory storage.
@@ -22,6 +23,7 @@ final class AppServices {
         // The app is free: every current feature is available to everyone.
         // Swap in `StoreKitEntitlementProvider` when premium features ship.
         entitlements = EntitlementStore(provider: FreeEntitlementProvider())
+        looks = LooksStore()
 
         let schema = Schema([Script.self])
         do {

@@ -22,14 +22,14 @@ struct SettingsView: View {
                         Text(position.title).tag(position)
                     }
                 }
-                Picker("Resolution", selection: $preferences.recording.resolution) {
-                    ForEach(VideoResolution.allCases, id: \.self) { resolution in
-                        Text(resolution.title).tag(resolution)
+                Picker("Resolution", selection: resolutionBinding) {
+                    ForEach(resolutionOptions, id: \.self) { resolution in
+                        Text(optionTitle(resolution.title, isLocked: !access.isAvailable(resolution: resolution))).tag(resolution)
                     }
                 }
-                Picker("Frame Rate", selection: $preferences.recording.frameRate) {
-                    ForEach(FrameRateOption.allCases, id: \.self) { rate in
-                        Text(rate.title).tag(rate)
+                Picker("Frame Rate", selection: frameRateBinding) {
+                    ForEach(frameRateOptions, id: \.self) { rate in
+                        Text(optionTitle(rate.title, isLocked: !access.isAvailable(frameRate: rate))).tag(rate)
                     }
                 }
                 Picker("Format", selection: $preferences.recording.codec) {
@@ -163,6 +163,48 @@ struct SettingsView: View {
         }
     }
 
+    private var access: FeatureAccess { entitlements.access }
+
+    /// Only what the default camera supports (plus the current choice, so
+    /// the picker always shows it). Everything when there's no camera.
+    private var resolutionOptions: [VideoResolution] {
+        guard !supportedFormats.isEmpty else { return VideoResolution.allCases }
+        let current = preferences.recording.resolution
+        return VideoResolution.allCases.filter { supportedFormats[$0] != nil || $0 == current }
+    }
+
+    private var frameRateOptions: [FrameRateOption] {
+        guard !supportedFormats.isEmpty else { return FrameRateOption.allCases }
+        let settings = preferences.recording
+        let supported = supportedFormats[settings.resolution] ?? []
+        return FrameRateOption.allCases.filter { supported.contains($0) || $0 == settings.frameRate }
+    }
+
+    private func optionTitle(_ title: String, isLocked: Bool) -> String {
+        isLocked && access.showsProBadges ? "\(title) (Pro)" : title
+    }
+
+    /// Choices outside the user's plan are not applied.
+    private var resolutionBinding: Binding<VideoResolution> {
+        Binding(
+            get: { preferences.recording.resolution },
+            set: { value in
+                guard access.isAvailable(resolution: value) else { return }
+                preferences.recording.resolution = value
+            }
+        )
+    }
+
+    private var frameRateBinding: Binding<FrameRateOption> {
+        Binding(
+            get: { preferences.recording.frameRate },
+            set: { value in
+                guard access.isAvailable(frameRate: value) else { return }
+                preferences.recording.frameRate = value
+            }
+        )
+    }
+
     private var recordingFootnote: String {
         let settings = preferences.recording
         let rates = supportedFormats[settings.resolution] ?? []
@@ -172,7 +214,10 @@ struct SettingsView: View {
         if !rates.contains(settings.frameRate) {
             return "\(settings.resolution.title) at \(settings.frameRate.title) isn't supported by the \(settings.camera.title.lowercased()) camera. The closest supported setting is used automatically."
         }
-        return "HEVC files are about half the size of H.264. Choose Most Compatible for older editing apps."
+        if access.showsProBadges, access.sanitized(settings) != settings {
+            return "4K and 24 or 60 fps are part of Pro. Videos are recorded in \(access.sanitized(settings).resolution.title) at 30 fps."
+        }
+        return "Only formats the \(settings.camera.title.lowercased()) camera supports are listed. With a look applied, 4K records at up to 30 fps. HEVC files are about half the size of H.264."
     }
 
     private var planDescription: String {
