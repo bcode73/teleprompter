@@ -97,6 +97,8 @@ public enum VideoResolution: String, Codable, CaseIterable, Sendable, Comparable
 }
 
 public enum FrameRateOption: Int, Codable, CaseIterable, Sendable {
+    /// The cinema standard.
+    case fps24 = 24
     case fps30 = 30
     case fps60 = 60
 
@@ -114,6 +116,39 @@ public enum VideoCodecOption: String, Codable, CaseIterable, Sendable {
         switch self {
         case .hevc: return "High Efficiency (HEVC)"
         case .h264: return "Most Compatible (H.264)"
+        }
+    }
+}
+
+/// Typeface family for the teleprompter text.
+public enum FontDesignOption: String, Codable, CaseIterable, Sendable {
+    case standard
+    case rounded
+    case serif
+    case monospaced
+
+    public var title: String {
+        switch self {
+        case .standard: return "Default"
+        case .rounded: return "Rounded"
+        case .serif: return "Serif"
+        case .monospaced: return "Mono"
+        }
+    }
+}
+
+/// Where the prompter sits over the camera preview. Top keeps your eyes
+/// closest to the front camera.
+public enum PrompterPlacement: String, Codable, CaseIterable, Sendable {
+    case top
+    case center
+    case bottom
+
+    public var title: String {
+        switch self {
+        case .top: return "Top"
+        case .center: return "Middle"
+        case .bottom: return "Bottom"
         }
     }
 }
@@ -140,6 +175,7 @@ public struct TeleprompterSettings: Codable, Equatable, Sendable {
     public var wordsPerMinute: Double = ScriptStatistics.defaultWordsPerMinute
     public var fontSize: Double = 36
     public var fontWeight: FontWeightOption = .semibold
+    public var fontDesign: FontDesignOption = .standard
     /// Line height as a multiple of the font's natural line height.
     public var lineSpacing: Double = 1.35
     public var textColor: RGBAColor = .white
@@ -159,6 +195,8 @@ public struct TeleprompterSettings: Codable, Equatable, Sendable {
     /// In camera mode, the portion of the screen (from the lens edge)
     /// covered by the prompter.
     public var prompterHeightFraction: Double = 0.5
+    /// In camera mode, where the prompter window sits.
+    public var placement: PrompterPlacement = .top
     public var scrollMode: ScrollMode = .automatic
     public var countdown: CountdownOption = .three
     /// Speech recognition language; nil uses the device language.
@@ -172,6 +210,7 @@ public struct TeleprompterSettings: Codable, Equatable, Sendable {
         wordsPerMinute = c.decode(.wordsPerMinute, default: d.wordsPerMinute).clamped(to: Self.wordsPerMinuteRange)
         fontSize = c.decode(.fontSize, default: d.fontSize).clamped(to: Self.fontSizeRange)
         fontWeight = c.decode(.fontWeight, default: d.fontWeight)
+        fontDesign = c.decode(.fontDesign, default: d.fontDesign)
         lineSpacing = c.decode(.lineSpacing, default: d.lineSpacing).clamped(to: Self.lineSpacingRange)
         textColor = c.decode(.textColor, default: d.textColor)
         backgroundColor = c.decode(.backgroundColor, default: d.backgroundColor)
@@ -183,6 +222,7 @@ public struct TeleprompterSettings: Codable, Equatable, Sendable {
         highlightReadingPosition = c.decode(.highlightReadingPosition, default: d.highlightReadingPosition)
         textWidthFraction = c.decode(.textWidthFraction, default: d.textWidthFraction).clamped(to: Self.textWidthRange)
         prompterHeightFraction = c.decode(.prompterHeightFraction, default: d.prompterHeightFraction).clamped(to: Self.prompterHeightRange)
+        placement = c.decode(.placement, default: d.placement)
         scrollMode = c.decode(.scrollMode, default: d.scrollMode)
         countdown = c.decode(.countdown, default: d.countdown)
         speechLocaleIdentifier = c.decode(.speechLocaleIdentifier, default: d.speechLocaleIdentifier)
@@ -217,6 +257,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var teleprompter = TeleprompterSettings()
     public var recording = RecordingSettings()
     public var appearance: AppearancePreference = .system
+    /// The colour look applied when recording.
+    public var look = LookSelection()
 
     public init() {}
 
@@ -226,6 +268,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         teleprompter = c.decode(.teleprompter, default: d.teleprompter)
         recording = c.decode(.recording, default: d.recording)
         appearance = c.decode(.appearance, default: d.appearance)
+        look = c.decode(.look, default: d.look)
     }
 
     /// Decodes stored preferences, falling back to defaults for anything

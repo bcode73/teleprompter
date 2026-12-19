@@ -149,13 +149,3 @@ final class RGBAColorTests: XCTestCase {
         XCTAssertEqual(color.blue, 0)
     }
 }
-
-final class EntitlementTests: XCTestCase {
-    func testFreeProviderUnlocksNoPremiumFeatures() async {
-        let provider = FreeEntitlementProvider()
-        let tier = await provider.currentTier()
-        XCTAssertEqual(tier, .free)
-        XCTAssertTrue(provider.unlockedFeatures(for: tier).isEmpty)
-        XCTAssertEqual(provider.unlockedFeatures(for: .premium), Set(PremiumFeature.allCases))
-    }
-}

@@ -1,61 +1,185 @@
 import Foundation
 
-/// Features that may become part of a paid tier in the future.
+/// Features that belong to the Pro tier.
 ///
-/// Nothing that ships today is listed here: script management, the
-/// teleprompter, voice follow, recording and the video library are core
-/// features and never consult entitlements. When a premium feature is built,
-/// add its case here and gate only that feature's entry point with
-/// `EntitlementProviding.isUnlocked(_:)`.
+/// Feature code never compares tiers itself: it asks `FeatureAccess`
+/// whether a feature (or a preset, or a recording format) is available, so
+/// what's free and what's Pro is decided in this one file.
 public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
-    case advancedVoiceFollow
-    case customFontsAndThemes
-    case advancedVideoControls
-    case recordingLayouts
-    case aiScriptAssistant
-    case cloudSync
+    /// The full Cinematic preset collection (the free presets stay free).
+    case cinematicPresets
+    /// The Industrial preset collection.
+    case industrialPresets
+    /// The Social Media preset collection.
+    case socialPresets
+    /// Saving custom preset combinations.
+    case customPresets
+    /// Fine adjustments (exposure, contrast, temperature, grain…) on top of a preset.
+    case advancedLookControls
+    /// 4K and 24/60 fps recording.
+    case advancedRecording
+    /// Voice Follow scrolling.
+    case voiceFollow
+    /// Brightness/contrast and fine adjustments in the video editor.
+    case advancedEditing
 
     public var title: String {
         switch self {
-        case .advancedVoiceFollow: return "Advanced Voice Follow"
-        case .customFontsAndThemes: return "Custom Fonts & Themes"
-        case .advancedVideoControls: return "Advanced Video Controls"
-        case .recordingLayouts: return "Recording Layouts"
-        case .aiScriptAssistant: return "AI Script Assistant"
-        case .cloudSync: return "Cloud Script Sync"
+        case .cinematicPresets: return "Cinematic Collection"
+        case .industrialPresets: return "Industrial Collection"
+        case .socialPresets: return "Social Media Collection"
+        case .customPresets: return "Custom Presets"
+        case .advancedLookControls: return "Advanced Look Controls"
+        case .advancedRecording: return "4K & High Frame Rates"
+        case .voiceFollow: return "Voice Follow"
+        case .advancedEditing: return "Advanced Editing"
+        }
+    }
+
+    public static func collectionFeature(for collection: PresetCollection) -> PremiumFeature {
+        switch collection {
+        case .cinematic: return .cinematicPresets
+        case .industrial: return .industrialPresets
+        case .social: return .socialPresets
         }
     }
 }
 
-/// The user's current access level.
+/// The user's purchased access level.
 public enum AccessTier: String, Codable, Sendable {
     case free
     case premium
 }
 
-/// Source of truth for which premium features are unlocked.
-///
-/// The app talks to this protocol only. Today it is backed by
-/// `FreeEntitlementProvider`; a StoreKit 2 implementation can be swapped in
-/// without touching feature code.
-public protocol EntitlementProviding: Sendable {
-    /// Re-reads entitlements (e.g. from StoreKit's current entitlements).
-    func currentTier() async -> AccessTier
-    /// Features unlocked for a given tier.
-    func unlockedFeatures(for tier: AccessTier) -> Set<PremiumFeature>
+/// The App Store products that will unlock Pro. Create them in App Store
+/// Connect with exactly these identifiers.
+public enum ProProduct: String, CaseIterable, Sendable {
+    case monthly = "com.bcode73.teleprompter.pro.monthly"
+    case annual = "com.bcode73.teleprompter.pro.annual"
+    case lifetime = "com.bcode73.teleprompter.pro.lifetime"
+
+    public enum Kind: Sendable {
+        case autoRenewableSubscription
+        case nonConsumable
+    }
+
+    public var kind: Kind {
+        switch self {
+        case .monthly, .annual: return .autoRenewableSubscription
+        case .lifetime: return .nonConsumable
+        }
+    }
+
+    /// Both subscriptions belong to one group so users can switch between them.
+    public static let subscriptionGroupName = "Teleprompter Pro"
+
+    public static var identifiers: Set<String> { Set(allCases.map(\.rawValue)) }
 }
 
-extension EntitlementProviding {
-    public func unlockedFeatures(for tier: AccessTier) -> Set<PremiumFeature> {
-        switch tier {
-        case .free: return []
-        case .premium: return Set(PremiumFeature.allCases)
+/// Whether payments are live.
+public enum MonetizationMode: String, Sendable {
+    /// Payments are not active yet, so every user gets every feature.
+    case allFeaturesFree
+    /// The free tier is limited and Pro unlocks the rest.
+    case freemium
+}
+
+/// The single place that decides what the user can use.
+public struct FeatureAccess: Equatable, Sendable {
+    /// The tier features are checked against (Pro for everyone while payments are off).
+    public let tier: AccessTier
+    public let mode: MonetizationMode
+
+    public init(purchasedTier: AccessTier, mode: MonetizationMode) {
+        self.mode = mode
+        self.tier = mode == .allFeaturesFree ? .premium : purchasedTier
+    }
+
+    /// Recording formats included in the free tier.
+    public static let freeResolutions: Set<VideoResolution> = [.hd720, .hd1080]
+    public static let freeFrameRates: Set<FrameRateOption> = [.fps30]
+
+    public var isPro: Bool { tier == .premium }
+
+    /// True when the UI should show what's Pro (lock badges).
+    public var showsProBadges: Bool { mode == .freemium && !isPro }
+
+    public func isAvailable(_ feature: PremiumFeature) -> Bool {
+        tier == .premium
+    }
+
+    // MARK: Presets
+
+    public func requiredFeature(for preset: LookPreset) -> PremiumFeature? {
+        preset.isFree ? nil : PremiumFeature.collectionFeature(for: preset.collection)
+    }
+
+    public func isAvailable(_ preset: LookPreset) -> Bool {
+        requiredFeature(for: preset).map { isAvailable($0) } ?? true
+    }
+
+    /// Whether a look can be used as selected; locked parts must be removed
+    /// first with `sanitized(_:)`.
+    public func isAvailable(_ selection: LookSelection) -> Bool {
+        sanitized(selection) == selection
+    }
+
+    /// The selection with anything the user can't access removed: a locked
+    /// preset falls back to the original, adjustments are dropped without
+    /// Advanced Look Controls, custom presets need Custom Presets.
+    public func sanitized(_ selection: LookSelection) -> LookSelection {
+        var result = selection
+        switch selection.source {
+        case .original:
+            break
+        case .preset(let id):
+            if let preset = PresetCatalog.preset(withID: id), !isAvailable(preset) {
+                result.source = .original
+            }
+        case .custom:
+            if !isAvailable(.customPresets) {
+                result.source = .original
+            }
         }
+        if !isAvailable(.advancedLookControls) {
+            result.adjustments = LookAdjustments()
+        }
+        return result
+    }
+
+    // MARK: Recording
+
+    public func isAvailable(resolution: VideoResolution) -> Bool {
+        Self.freeResolutions.contains(resolution) || isAvailable(.advancedRecording)
+    }
+
+    public func isAvailable(frameRate: FrameRateOption) -> Bool {
+        Self.freeFrameRates.contains(frameRate) || isAvailable(.advancedRecording)
+    }
+
+    /// Recording settings limited to what the tier includes.
+    public func sanitized(_ settings: RecordingSettings) -> RecordingSettings {
+        var result = settings
+        if !isAvailable(resolution: settings.resolution) { result.resolution = .hd1080 }
+        if !isAvailable(frameRate: settings.frameRate) { result.frameRate = .fps30 }
+        return result
+    }
+
+    // MARK: Teleprompter
+
+    public func isAvailable(scrollMode: ScrollMode) -> Bool {
+        scrollMode == .automatic || isAvailable(.voiceFollow)
     }
 }
 
-/// The provider used while the app is entirely free: every user is on the
-/// free tier, which includes every feature that currently exists.
+/// Source of the purchased tier. Backed today by `FreeEntitlementProvider`;
+/// a StoreKit 2 implementation can be swapped in without touching features.
+public protocol EntitlementProviding: Sendable {
+    /// Re-reads entitlements (e.g. from StoreKit's current entitlements).
+    func currentTier() async -> AccessTier
+}
+
+/// Used while payments are off: nobody has purchased anything.
 public struct FreeEntitlementProvider: EntitlementProviding {
     public init() {}
     public func currentTier() async -> AccessTier { .free }

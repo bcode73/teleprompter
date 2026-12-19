@@ -137,7 +137,7 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Version", value: Self.versionString)
-                LabeledContent("Plan", value: entitlements.tier == .free ? "Free — all features included" : "Premium")
+                LabeledContent("Plan", value: planDescription)
             } header: {
                 Text("About")
             }
@@ -173,6 +173,12 @@ struct SettingsView: View {
             return "\(settings.resolution.title) at \(settings.frameRate.title) isn't supported by the \(settings.camera.title.lowercased()) camera. The closest supported setting is used automatically."
         }
         return "HEVC files are about half the size of H.264. Choose Most Compatible for older editing apps."
+    }
+
+    private var planDescription: String {
+        let access = entitlements.access
+        if access.mode == .allFeaturesFree { return "Free — every feature included" }
+        return access.isPro ? "Pro" : "Free"
     }
 
     private static var versionString: String {

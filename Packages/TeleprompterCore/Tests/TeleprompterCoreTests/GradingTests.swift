@@ -1,0 +1,485 @@
+import XCTest
+@testable import TeleprompterCore
+
+/// A palette covering skin, sky, foliage, neutrals and saturated colours.
+private let palette: [RGBVector] = [
+    RGBVector(0, 0, 0), RGBVector(0.1, 0.1, 0.1), RGBVector(0.5, 0.5, 0.5), RGBVector(0.9, 0.9, 0.9), RGBVector(1, 1, 1),
+    RGBVector(0.86, 0.62, 0.5),   // light skin
+    RGBVector(0.55, 0.36, 0.26),  // dark skin
+    RGBVector(0.4, 0.6, 0.85),    // sky
+    RGBVector(0.25, 0.45, 0.2),   // foliage
+    RGBVector(0.9, 0.1, 0.1), RGBVector(0.1, 0.8, 0.2), RGBVector(0.1, 0.2, 0.9),
+    RGBVector(0.2, 0.15, 0.3),    // dark shadow
+    RGBVector(0.95, 0.85, 0.6),   // warm highlight
+]
+
+private func maxDifference(_ a: RGBVector, _ b: RGBVector) -> Double {
+    max(abs(a.r - b.r), abs(a.g - b.g), abs(a.b - b.b))
+}
+
+final class GradeMathTests: XCTestCase {
+
+    func testNeutralGradeIsIdentity() {
+        for color in palette {
+            let out = GradeMath.apply(.neutral, to: color)
+            XCTAssertLessThan(maxDifference(out, color), 1e-9)
+        }
+    }
+
+    func testZeroIntensityReturnsOriginalAndFullIntensityReturnsGrade() {
+        let grade = PresetCatalog.preset(withID: "cinematic.tealOrange")!.grade
+        for color in palette {
+            XCTAssertLessThan(maxDifference(GradeMath.apply(grade, to: color, intensity: 0), color), 1e-12)
+            XCTAssertLessThan(maxDifference(GradeMath.apply(grade, to: color, intensity: 1), GradeMath.apply(grade, to: color)), 1e-12)
+        }
+    }
+
+    func testIntensityBlendsOriginalWithGradedImage() {
+        let grade = PresetCatalog.preset(withID: "cinematic.goldenHour")!.grade
+        let color = RGBVector(0.4, 0.5, 0.6)
+        let graded = GradeMath.apply(grade, to: color)
+        let half = GradeMath.apply(grade, to: color, intensity: 0.5)
+        XCTAssertEqual(half.r, (color.r + graded.r) / 2, accuracy: 1e-12)
+        XCTAssertEqual(half.g, (color.g + graded.g) / 2, accuracy: 1e-12)
+        XCTAssertEqual(half.b, (color.b + graded.b) / 2, accuracy: 1e-12)
+    }
+
+    func testExposureBrightensAndDarkens() {
+        var up = ColorGrade(); up.exposure = 1
+        var down = ColorGrade(); down.exposure = -1
+        let grey = RGBVector(0.4, 0.4, 0.4)
+        XCTAssertGreaterThan(GradeMath.luma(GradeMath.apply(up, to: grey)), 0.5)
+        XCTAssertLessThan(GradeMath.luma(GradeMath.apply(down, to: grey)), 0.3)
+        // One stop doubles linear light.
+        let linearIn = GradeMath.toLinear(0.4)
+        XCTAssertEqual(GradeMath.toLinear(GradeMath.apply(up, to: grey).r), linearIn * 2, accuracy: 1e-6)
+    }
+
+    func testWarmAndCoolTemperatureKeepGreysBalancedInBrightness() {
+        var warm = ColorGrade(); warm.temperature = 1
+        var cool = ColorGrade(); cool.temperature = -1
+        let grey = RGBVector(0.5, 0.5, 0.5)
+        let w = GradeMath.apply(warm, to: grey)
+        let c = GradeMath.apply(cool, to: grey)
+        XCTAssertGreaterThan(w.r, w.b)
+        XCTAssertGreaterThan(c.b, c.r)
+        XCTAssertEqual(GradeMath.luma(w), 0.5, accuracy: 0.03)
+        XCTAssertEqual(GradeMath.luma(c), 0.5, accuracy: 0.03)
+    }
+
+    func testTintShiftsGreenAndMagenta() {
+        var magenta = ColorGrade(); magenta.tint = 1
+        var green = ColorGrade(); green.tint = -1
+        let grey = RGBVector(0.5, 0.5, 0.5)
+        XCTAssertLessThan(GradeMath.apply(magenta, to: grey).g, 0.5)
+        XCTAssertGreaterThan(GradeMath.apply(green, to: grey).g, 0.5)
+    }
+
+    func testContrastSpreadsAndFlattensTones() {
+        var more = ColorGrade(); more.contrast = 1
+        var less = ColorGrade(); less.contrast = -1
+        let dark = RGBVector(0.25, 0.25, 0.25), light = RGBVector(0.75, 0.75, 0.75)
+        XCTAssertLessThan(GradeMath.apply(more, to: dark).r, 0.25)
+        XCTAssertGreaterThan(GradeMath.apply(more, to: light).r, 0.75)
+        XCTAssertGreaterThan(GradeMath.apply(less, to: dark).r, 0.25)
+        XCTAssertLessThan(GradeMath.apply(less, to: light).r, 0.75)
+        // Mid-grey is the pivot.
+        XCTAssertEqual(GradeMath.apply(more, to: RGBVector(0.5, 0.5, 0.5)).r, 0.5, accuracy: 1e-9)
+    }
+
+    func testHighlightsAndShadowsKeepBlackAndWhiteAndStayMonotonic() {
+        for highlights in [-1.0, 1.0] {
+            for shadows in [-1.0, 1.0] {
+                XCTAssertEqual(GradeMath.toneCurve(0, highlights: highlights, shadows: shadows), 0, accuracy: 1e-12)
+                XCTAssertEqual(GradeMath.toneCurve(1, highlights: highlights, shadows: shadows), 1, accuracy: 1e-12)
+                var previous = -1.0
+                for step in 0...100 {
+                    let value = GradeMath.toneCurve(Double(step) / 100, highlights: highlights, shadows: shadows)
+                    XCTAssertGreaterThanOrEqual(value, previous)
+                    previous = value
+                }
+            }
+        }
+        var lifted = ColorGrade(); lifted.shadows = 1
+        XCTAssertGreaterThan(GradeMath.apply(lifted, to: RGBVector(0.3, 0.3, 0.3)).r, 0.3)
+        var recovered = ColorGrade(); recovered.highlights = -1
+        XCTAssertLessThan(GradeMath.apply(recovered, to: RGBVector(0.7, 0.7, 0.7)).r, 0.7)
+    }
+
+    func testSaturationExtremes() {
+        var mono = ColorGrade(); mono.saturation = -1
+        let out = GradeMath.apply(mono, to: RGBVector(0.9, 0.2, 0.1))
+        XCTAssertEqual(out.r, out.g, accuracy: 1e-9)
+        XCTAssertEqual(out.g, out.b, accuracy: 1e-9)
+
+        var vivid = ColorGrade(); vivid.saturation = 0.5
+        let input = RGBVector(0.6, 0.4, 0.4)
+        let boosted = GradeMath.apply(vivid, to: input)
+        XCTAssertGreaterThan(boosted.r - boosted.g, input.r - input.g)
+    }
+
+    func testVibranceFavoursMutedColours() {
+        var vibrant = ColorGrade(); vibrant.vibrance = 1
+        let muted = RGBVector(0.55, 0.5, 0.45), saturated = RGBVector(0.9, 0.2, 0.1)
+        let mutedGain = (GradeMath.apply(vibrant, to: muted).r - GradeMath.apply(vibrant, to: muted).b) / (muted.r - muted.b)
+        let saturatedGain = (GradeMath.apply(vibrant, to: saturated).r - GradeMath.apply(vibrant, to: saturated).b) / (saturated.r - saturated.b)
+        XCTAssertGreaterThan(mutedGain, saturatedGain)
+    }
+
+    func testFadeLiftsBlacks() {
+        var faded = ColorGrade(); faded.fade = 1
+        XCTAssertEqual(GradeMath.apply(faded, to: RGBVector(0, 0, 0)).r, 0.14, accuracy: 1e-9)
+        XCTAssertLessThan(GradeMath.apply(faded, to: RGBVector(1, 1, 1)).r, 1)
+    }
+
+    func testColourBalanceTintsShadowsAndHighlightsSeparately() {
+        var split = ColorGrade()
+        split.shadowBalance = RGBVector(-0.1, 0, 0.1)
+        split.highlightBalance = RGBVector(0.1, 0, -0.1)
+        let shadow = GradeMath.apply(split, to: RGBVector(0.15, 0.15, 0.15))
+        let highlight = GradeMath.apply(split, to: RGBVector(0.85, 0.85, 0.85))
+        XCTAssertGreaterThan(shadow.b, shadow.r)
+        XCTAssertGreaterThan(highlight.r, highlight.b)
+    }
+
+    func testOutputAlwaysInRange() {
+        var extreme = ColorGrade()
+        extreme.exposure = 2; extreme.contrast = 1; extreme.saturation = 1; extreme.vibrance = 1
+        extreme.temperature = 1; extreme.shadowBalance = RGBVector(0.25, 0.25, 0.25)
+        for color in palette {
+            let out = GradeMath.apply(extreme, to: color)
+            for v in [out.r, out.g, out.b] {
+                XCTAssertTrue((0...1).contains(v))
+            }
+        }
+    }
+
+    func testGradeValuesAreClampedWhenDecoded() throws {
+        let json = #"{"exposure": 9, "contrast": -4, "gamma": 0.1, "vignette": 3, "shadowBalance": {"r": 1, "g": -1, "b": 0}}"#
+        let grade = try JSONDecoder().decode(ColorGrade.self, from: Data(json.utf8))
+        XCTAssertEqual(grade.exposure, 2)
+        XCTAssertEqual(grade.contrast, -1)
+        XCTAssertEqual(grade.gamma, 0.5)
+        XCTAssertEqual(grade.vignette, 1)
+        XCTAssertEqual(grade.shadowBalance, RGBVector(0.25, -0.25, 0))
+        XCTAssertEqual(grade.saturation, 0)
+    }
+}
+
+final class ColorCubeTests: XCTestCase {
+
+    func testNeutralCubeIsIdentity() {
+        let data = ColorCube.data(for: .neutral, dimension: 9)
+        XCTAssertEqual(data.count, 9 * 9 * 9 * 4)
+        // Red changes fastest: entry 1 is (1/8, 0, 0).
+        XCTAssertEqual(data[4], 1.0 / 8, accuracy: 1e-6)
+        XCTAssertEqual(data[5], 0, accuracy: 1e-6)
+        // Blue changes slowest: entry 81 is (0, 0, 1/8).
+        XCTAssertEqual(data[81 * 4 + 2], 1.0 / 8, accuracy: 1e-6)
+        for color in palette {
+            XCTAssertLessThan(maxDifference(ColorCube.sample(data, dimension: 9, at: color), color), 1e-5)
+        }
+    }
+
+    func testCubeMatchesDirectMathClosely() {
+        for preset in PresetCatalog.all {
+            let data = ColorCube.data(for: preset.grade)
+            for color in palette {
+                let direct = GradeMath.apply(preset.grade, to: color)
+                let sampled = ColorCube.sample(data, dimension: ColorCube.defaultDimension, at: color)
+                XCTAssertLessThan(maxDifference(direct, sampled), 0.02, "\(preset.name) at \(color)")
+            }
+        }
+    }
+
+    func testCubeGenerationIsFastEnoughForSliders() {
+        let grade = PresetCatalog.preset(withID: "cinematic.vintage35")!.grade
+        let start = Date()
+        _ = ColorCube.data(for: grade)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.5)
+    }
+}
+
+final class PresetCatalogTests: XCTestCase {
+
+    func testCollectionsMatchTheSpecification() {
+        XCTAssertEqual(PresetCatalog.presets(in: .cinematic).map(\.name), [
+            "Cinematic Teal & Orange", "Hollywood Warm", "Moody Shadows", "Golden Hour", "Soft Film",
+            "Vintage 35mm", "Noir Black & White", "Natural Skin", "Clean Studio", "Cinematic Cool",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .industrial).map(\.name), [
+            "Industrial Grit", "Steel Blue", "Concrete", "Desaturated Documentary",
+            "Dark Factory", "Cold Corporate", "Cyberpunk Neon", "Urban Night",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .social).map(\.name), [
+            "TikTok Pop", "Instagram Warm", "YouTube Creator", "Bright Lifestyle", "Natural Vlog", "High Contrast",
+        ])
+        XCTAssertEqual(PresetCatalog.all.count, 24)
+    }
+
+    func testIdentifiersAreUniqueAndResolvable() {
+        let ids = PresetCatalog.all.map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        for id in ids {
+            XCTAssertEqual(PresetCatalog.preset(withID: id)?.id, id)
+        }
+    }
+
+    func testExactlyThreeFreePresets() {
+        XCTAssertEqual(PresetCatalog.freePresets.map(\.name).sorted(), ["Clean Studio", "Natural Skin", "Natural Vlog"])
+    }
+
+    func testEveryPresetChangesTheImage() {
+        for preset in PresetCatalog.all {
+            XCTAssertFalse(preset.grade.isNeutral, preset.name)
+            XCTAssertTrue(preset.grade.hasColorTransform, preset.name)
+            let largest = palette.map { maxDifference(GradeMath.apply(preset.grade, to: $0), $0) }.max() ?? 0
+            XCTAssertGreaterThan(largest, 0.04, "\(preset.name) barely changes colours")
+        }
+    }
+
+    /// No two presets may be the same filter under different names: each
+    /// pair must differ visibly on the test palette or in texture.
+    func testEveryPairOfPresetsLooksDifferent() {
+        let presets = PresetCatalog.all
+        for i in presets.indices {
+            for j in presets.indices where j > i {
+                let a = presets[i], b = presets[j]
+                let colourDifference = palette.map {
+                    maxDifference(GradeMath.apply(a.grade, to: $0), GradeMath.apply(b.grade, to: $0))
+                }.max() ?? 0
+                let textureDifference = max(
+                    abs(a.grade.vignette - b.grade.vignette), abs(a.grade.grain - b.grade.grain),
+                    abs(a.grade.sharpness - b.grade.sharpness), abs(a.grade.glow - b.grade.glow)
+                )
+                XCTAssertTrue(colourDifference > 0.035 || textureDifference > 0.2,
+                              "\(a.name) and \(b.name) look too similar (\(colourDifference))")
+            }
+        }
+    }
+
+    func testCharacterOfSignaturePresets() {
+        func grade(_ id: String) -> ColorGrade { PresetCatalog.preset(withID: id)!.grade }
+
+        // Noir is black and white.
+        let noir = GradeMath.apply(grade("cinematic.noir"), to: RGBVector(0.9, 0.3, 0.2))
+        XCTAssertEqual(noir.r, noir.g, accuracy: 1e-9)
+        XCTAssertEqual(noir.g, noir.b, accuracy: 1e-9)
+
+        // Teal & Orange: shadows lean teal, skin leans orange.
+        let tealOrange = grade("cinematic.tealOrange")
+        let shadow = GradeMath.apply(tealOrange, to: RGBVector(0.15, 0.15, 0.15))
+        XCTAssertGreaterThan(shadow.b, shadow.r)
+        let skin = GradeMath.apply(tealOrange, to: RGBVector(0.86, 0.62, 0.5))
+        XCTAssertGreaterThan(skin.r - skin.b, 0.86 - 0.5)
+
+        // Golden Hour and Hollywood Warm are warm; Steel Blue and Cinematic Cool are cool.
+        let grey = RGBVector(0.5, 0.5, 0.5)
+        for id in ["cinematic.goldenHour", "cinematic.hollywoodWarm", "social.instagramWarm"] {
+            let out = GradeMath.apply(grade(id), to: grey)
+            XCTAssertGreaterThan(out.r, out.b, id)
+        }
+        for id in ["industrial.steelBlue", "cinematic.cool", "industrial.coldCorporate"] {
+            let out = GradeMath.apply(grade(id), to: grey)
+            XCTAssertGreaterThan(out.b, out.r, id)
+        }
+
+        // Concrete and Desaturated Documentary remove most colour.
+        let red = RGBVector(0.8, 0.2, 0.2)
+        for id in ["industrial.concrete", "industrial.documentary"] {
+            let out = GradeMath.apply(grade(id), to: red)
+            XCTAssertLessThan(out.r - out.g, (red.r - red.g) * 0.6, id)
+        }
+
+        // TikTok Pop adds colour; Bright Lifestyle brightens; Moody Shadows and Dark Factory darken.
+        let pop = GradeMath.apply(grade("social.tiktokPop"), to: red)
+        XCTAssertGreaterThan(pop.r - pop.g, red.r - red.g)
+        XCTAssertGreaterThan(GradeMath.luma(GradeMath.apply(grade("social.brightLifestyle"), to: grey)), 0.55)
+        XCTAssertLessThan(GradeMath.luma(GradeMath.apply(grade("cinematic.moodyShadows"), to: grey)), 0.45)
+        XCTAssertLessThan(GradeMath.luma(GradeMath.apply(grade("industrial.darkFactory"), to: grey)), 0.45)
+
+        // Vintage and Soft Film lift the blacks.
+        for id in ["cinematic.vintage35", "cinematic.softFilm"] {
+            XCTAssertGreaterThan(GradeMath.apply(grade(id), to: RGBVector(0, 0, 0)).r, 0.03, id)
+        }
+    }
+}
+
+final class LookSelectionTests: XCTestCase {
+
+    func testOriginalWithoutAdjustmentsNeedsNoProcessing() {
+        XCTAssertNil(LookSelection.original.resolve(customPresets: []))
+        XCTAssertNil(LookSelection(source: .preset("cinematic.noir"), intensity: 0).resolve(customPresets: []))
+    }
+
+    func testPresetResolvesToItsGrade() {
+        let look = LookSelection(source: .preset("cinematic.goldenHour"), intensity: 0.7)
+        let resolved = look.resolve(customPresets: [])
+        XCTAssertEqual(resolved?.grade, PresetCatalog.preset(withID: "cinematic.goldenHour")?.grade)
+        XCTAssertEqual(resolved?.intensity, 0.7)
+    }
+
+    func testAdjustmentsAddToThePreset() {
+        var adjustments = LookAdjustments()
+        adjustments.exposure = 0.5
+        adjustments.grain = 0.2
+        let look = LookSelection(source: .preset("cinematic.vintage35"), adjustments: adjustments)
+        let base = PresetCatalog.preset(withID: "cinematic.vintage35")!.grade
+        let resolved = look.resolve(customPresets: [])!
+        XCTAssertEqual(resolved.grade.exposure, base.exposure + 0.5, accuracy: 1e-12)
+        XCTAssertEqual(resolved.grade.grain, base.grain + 0.2, accuracy: 1e-12)
+    }
+
+    func testAdjustmentsOnOriginalImage() {
+        var adjustments = LookAdjustments()
+        adjustments.contrast = 0.3
+        let resolved = LookSelection(adjustments: adjustments).resolve(customPresets: [])
+        XCTAssertEqual(resolved?.grade.contrast, 0.3)
+    }
+
+    func testCustomPresetResolvesAndRoundTrips() throws {
+        var adjustments = LookAdjustments()
+        adjustments.temperature = -0.2
+        let custom = CustomPreset(name: "My Look", basePresetID: "industrial.steelBlue", adjustments: adjustments, intensity: 0.8)
+        let look = LookSelection(source: .custom(custom.id), intensity: 0.8)
+        let resolved = look.resolve(customPresets: [custom])!
+        XCTAssertEqual(resolved.grade.temperature, -0.7, accuracy: 1e-12)
+
+        let data = try JSONEncoder().encode([custom])
+        XCTAssertEqual(try JSONDecoder().decode([CustomPreset].self, from: data), [custom])
+
+        let selectionData = try JSONEncoder().encode(look)
+        XCTAssertEqual(try JSONDecoder().decode(LookSelection.self, from: selectionData), look)
+    }
+
+    func testMissingCustomPresetFallsBackToOriginal() {
+        let look = LookSelection(source: .custom(UUID()))
+        XCTAssertNil(look.resolve(customPresets: []))
+        XCTAssertEqual(look.title(customPresets: []), "Original")
+    }
+
+    func testPreferencesKeepTheLook() throws {
+        var preferences = AppPreferences()
+        preferences.look = LookSelection(source: .preset("social.tiktokPop"), intensity: 0.4)
+        let decoded = AppPreferences.decode(from: preferences.encoded())
+        XCTAssertEqual(decoded.look, preferences.look)
+        // Older stored preferences have no look.
+        let old = AppPreferences.decode(from: Data(#"{"appearance":"dark"}"#.utf8))
+        XCTAssertEqual(old.look, .original)
+        XCTAssertEqual(old.appearance, .dark)
+    }
+}
+
+final class FeatureAccessTests: XCTestCase {
+
+    func testPaymentsOffUnlocksEverything() {
+        let access = FeatureAccess(purchasedTier: .free, mode: .allFeaturesFree)
+        XCTAssertTrue(access.isPro)
+        XCTAssertFalse(access.showsProBadges)
+        for feature in PremiumFeature.allCases { XCTAssertTrue(access.isAvailable(feature)) }
+        for preset in PresetCatalog.all { XCTAssertTrue(access.isAvailable(preset)) }
+        XCTAssertTrue(access.isAvailable(scrollMode: .voice))
+        XCTAssertTrue(access.isAvailable(resolution: .uhd4K))
+    }
+
+    func testFreeTierInFreemium() {
+        let access = FeatureAccess(purchasedTier: .free, mode: .freemium)
+        XCTAssertFalse(access.isPro)
+        XCTAssertTrue(access.showsProBadges)
+        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).count, 3)
+        XCTAssertFalse(access.isAvailable(scrollMode: .voice))
+        XCTAssertTrue(access.isAvailable(scrollMode: .automatic))
+        XCTAssertTrue(access.isAvailable(resolution: .hd1080))
+        XCTAssertFalse(access.isAvailable(resolution: .uhd4K))
+        XCTAssertFalse(access.isAvailable(frameRate: .fps60))
+        XCTAssertFalse(access.isAvailable(frameRate: .fps24))
+        XCTAssertTrue(access.isAvailable(frameRate: .fps30))
+    }
+
+    func testProTierInFreemium() {
+        let access = FeatureAccess(purchasedTier: .premium, mode: .freemium)
+        XCTAssertFalse(access.showsProBadges)
+        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).count, 24)
+    }
+
+    func testSanitizingRemovesLockedParts() {
+        let free = FeatureAccess(purchasedTier: .free, mode: .freemium)
+        var adjustments = LookAdjustments()
+        adjustments.exposure = 0.3
+        let locked = LookSelection(source: .preset("cinematic.noir"), intensity: 0.6, adjustments: adjustments)
+        let sanitized = free.sanitized(locked)
+        XCTAssertEqual(sanitized.source, .original)
+        XCTAssertTrue(sanitized.adjustments.isZero)
+        XCTAssertFalse(free.isAvailable(locked))
+
+        let allowed = LookSelection(source: .preset("cinematic.naturalSkin"), intensity: 0.6)
+        XCTAssertEqual(free.sanitized(allowed), allowed)
+        XCTAssertEqual(free.sanitized(LookSelection(source: .custom(UUID()))).source, .original)
+
+        var recording = RecordingSettings()
+        recording.resolution = .uhd4K
+        recording.frameRate = .fps60
+        let limited = free.sanitized(recording)
+        XCTAssertEqual(limited.resolution, .hd1080)
+        XCTAssertEqual(limited.frameRate, .fps30)
+    }
+
+    func testProductIdentifiers() {
+        XCTAssertEqual(ProProduct.identifiers.count, 3)
+        XCTAssertEqual(ProProduct.monthly.kind, .autoRenewableSubscription)
+        XCTAssertEqual(ProProduct.annual.kind, .autoRenewableSubscription)
+        XCTAssertEqual(ProProduct.lifetime.kind, .nonConsumable)
+    }
+
+    func testFreeProviderReportsFreeTier() async {
+        let tier = await FreeEntitlementProvider().currentTier()
+        XCTAssertEqual(tier, .free)
+    }
+}
+
+final class CaptureBudgetTests: XCTestCase {
+    func testGraded4KIsLimitedTo30FPS() {
+        XCTAssertEqual(CaptureBudget.frameRate(requested: .fps60, resolution: .uhd4K, isGrading: true), .fps30)
+        XCTAssertEqual(CaptureBudget.frameRate(requested: .fps60, resolution: .uhd4K, isGrading: false), .fps60)
+        XCTAssertEqual(CaptureBudget.frameRate(requested: .fps60, resolution: .hd1080, isGrading: true), .fps60)
+        XCTAssertEqual(CaptureBudget.frameRate(requested: .fps24, resolution: .uhd4K, isGrading: true), .fps24)
+    }
+}
+
+final class TrimRangeTests: XCTestCase {
+    func testStartsAsFullLength() {
+        let range = TrimRange(assetDuration: 12)
+        XCTAssertEqual(range.start, 0)
+        XCTAssertEqual(range.end, 12)
+        XCTAssertTrue(range.isFullLength)
+    }
+
+    func testHandlesKeepMinimumDuration() {
+        var range = TrimRange(assetDuration: 10)
+        range.setStart(9.9)
+        XCTAssertEqual(range.start, 10 - TrimRange.minimumDuration, accuracy: 1e-9)
+        range.setEnd(0)
+        XCTAssertEqual(range.end, range.start + TrimRange.minimumDuration, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(range.duration, TrimRange.minimumDuration - 1e-9)
+    }
+
+    func testValuesAreClampedToTheVideo() {
+        let range = TrimRange(start: -3, end: 99, assetDuration: 8)
+        XCTAssertEqual(range.start, 0)
+        XCTAssertEqual(range.end, 8)
+        var trimmed = TrimRange(start: 2, end: 6, assetDuration: 8)
+        XCTAssertEqual(trimmed.duration, 4)
+        XCTAssertFalse(trimmed.isFullLength)
+        XCTAssertEqual(trimmed.clamp(7), 6)
+        XCTAssertEqual(trimmed.clamp(1), 2)
+        trimmed.reset()
+        XCTAssertTrue(trimmed.isFullLength)
+    }
+
+    func testVeryShortVideo() {
+        var range = TrimRange(assetDuration: 0.3)
+        range.setStart(0.2)
+        XCTAssertEqual(range.start, 0)
+        XCTAssertEqual(range.end, 0.3, accuracy: 1e-9)
+    }
+}
