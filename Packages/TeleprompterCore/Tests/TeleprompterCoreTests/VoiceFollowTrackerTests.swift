@@ -98,6 +98,43 @@ final class VoiceFollowTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.position, 5)
     }
 
+    /// Off-script talk (unrelated words, as a recogniser hearing background
+    /// speech might report) must never move the text more than a step.
+    func testUnrelatedSpeechNeverCausesLargeJumps() {
+        let noise = ["okay", "coffee", "the", "is", "remember", "parking", "you", "and", "maybe",
+                     "yesterday", "it", "phone", "a", "seriously", "weekend", "to", "habit", "five"]
+        var generator = SplitMix(seed: 42)
+        for _ in 0..<50 {
+            var tracker = makeTracker()
+            let transcript = speak("welcome back to the channel", into: &tracker)
+            let start = tracker.position
+            var heard = transcript
+            for _ in 0..<12 {
+                heard.append(noise[Int(generator.next() % UInt64(noise.count))])
+                tracker.ingest(transcript: heard, isFinal: Bool.random(using: &generator))
+                XCTAssertLessThanOrEqual(abs(tracker.position - start), 3, "heard: \(heard.suffix(12))")
+            }
+        }
+    }
+
+    /// Reading with regular misrecognitions moves steadily forward, never
+    /// backwards and never in leaps.
+    func testMisheardWordsWhileReadingKeepSteadyProgress() {
+        var tracker = makeTracker()
+        var transcript: [String] = []
+        let spoken = words("welcome back to the channel today I want to show you three simple habits that completely changed the way I work")
+        var previous = 0
+        for (index, word) in spoken.enumerated() {
+            // Every fourth word is misheard.
+            transcript.append(index % 4 == 3 ? "uh" + word : word)
+            tracker.ingest(transcript: transcript)
+            XCTAssertGreaterThanOrEqual(tracker.position, previous, "never moves backwards while reading forwards")
+            XCTAssertLessThanOrEqual(tracker.position - previous, 4, "no sudden jumps")
+            previous = tracker.position
+        }
+        XCTAssertGreaterThanOrEqual(tracker.position, spoken.count - 2)
+    }
+
     func testJumpsAheadWithStrongEvidence() {
         var tracker = makeTracker()
         let transcript = speak("welcome back to the channel", into: &tracker)
@@ -174,5 +211,22 @@ final class VoiceFollowTrackerTests: XCTestCase {
         }
         tracker.ingest(transcript: transcript, isFinal: true)
         XCTAssertGreaterThanOrEqual(tracker.position, tokens.count - 1)
+    }
+}
+
+/// Small deterministic random number generator for repeatable tests.
+struct SplitMix: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
     }
 }

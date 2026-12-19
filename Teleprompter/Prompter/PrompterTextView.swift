@@ -84,6 +84,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
     private struct StyleKey: Equatable {
         var fontSize: Double
         var weight: FontWeightOption
+        var design: FontDesignOption
         var lineSpacing: Double
         var alignment: TextAlignmentOption
         var textColor: RGBAColor
@@ -292,6 +293,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
         StyleKey(
             fontSize: settings.fontSize,
             weight: settings.fontWeight,
+            design: settings.fontDesign,
             lineSpacing: settings.lineSpacing,
             alignment: settings.alignment,
             textColor: settings.textColor
@@ -299,7 +301,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
     }
 
     private func applyTextStyle(_ style: StyleKey) {
-        let font = UIFont.systemFont(ofSize: CGFloat(style.fontSize), weight: style.weight.uiFontWeight)
+        let font = UIFont.prompterFont(size: CGFloat(style.fontSize), weight: style.weight, design: style.design)
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = style.alignment == .center ? .center : .natural
         paragraph.lineHeightMultiple = CGFloat(style.lineSpacing)
@@ -584,6 +586,27 @@ private final class DisplayLinkProxy: NSObject {
             return
         }
         target.step(link)
+    }
+}
+
+extension UIFont {
+    /// The system font in the chosen weight and design (rounded, serif,
+    /// monospaced), falling back to the default design if unavailable.
+    static func prompterFont(size: CGFloat, weight: FontWeightOption, design: FontDesignOption) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: weight.uiFontWeight)
+        guard let descriptor = base.fontDescriptor.withDesign(design.uiDesign) else { return base }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+}
+
+extension FontDesignOption {
+    var uiDesign: UIFontDescriptor.SystemDesign {
+        switch self {
+        case .standard: return .default
+        case .rounded: return .rounded
+        case .serif: return .serif
+        case .monospaced: return .monospaced
+        }
     }
 }
 

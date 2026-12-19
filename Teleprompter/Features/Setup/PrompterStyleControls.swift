@@ -43,6 +43,14 @@ struct PrompterStyleControls: View {
                 step: 1,
                 format: { "\(Int($0)) pt" }
             )
+            Picker("Font", selection: $settings.fontDesign) {
+                ForEach(FontDesignOption.allCases, id: \.self) { design in
+                    Text(design.title)
+                        .font(.body.weight(.medium))
+                        .fontDesign(design.swiftUIDesign)
+                        .tag(design)
+                }
+            }
             Picker("Weight", selection: $settings.fontWeight) {
                 ForEach(FontWeightOption.allCases, id: \.self) { weight in
                     Text(weight.title).tag(weight)
@@ -80,6 +88,12 @@ struct PrompterStyleControls: View {
                 format: { "\(Int(($0 * 100).rounded()))%" }
             )
             if showsCameraOptions {
+                Picker("Prompter Position", selection: $settings.placement) {
+                    ForEach(PrompterPlacement.allCases, id: \.self) { placement in
+                        Text(placement.title).tag(placement)
+                    }
+                }
+                .pickerStyle(.segmented)
                 LabeledSlider(
                     title: "Prompter Height",
                     value: $settings.prompterHeightFraction,
@@ -91,7 +105,7 @@ struct PrompterStyleControls: View {
         } header: {
             Text("Reading Position")
         } footer: {
-            Text("Keep the reading line high and the text narrow so your eyes stay close to the camera.")
+            Text("With the front camera, keep the prompter at the top, the reading line high and the text narrow so your eyes stay close to the lens.")
         }
 
         Section {

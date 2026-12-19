@@ -179,7 +179,7 @@ final class StudioViewModel {
             self?.prompter.followVoice(toWord: word)
         }
         camera?.onEvent = { @Sendable [weak self] event in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.handleCameraEvent(event)
             }
         }

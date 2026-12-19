@@ -75,7 +75,7 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// The look applied to the preview and the recording. Thread-safe.
     let grader = GradeRenderer()
     /// Draws the live preview. Thread-safe.
-    let preview = CameraPreviewRenderer()
+    let preview = GradedPreviewRenderer()
 
     /// Called on the main thread.
     var onEvent: ((Event) -> Void)?

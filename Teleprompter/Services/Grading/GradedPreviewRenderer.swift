@@ -5,21 +5,30 @@ import SwiftUI
 import UIKit
 import TeleprompterCore
 
-/// Draws camera frames on screen with Core Image and Metal, so the live
-/// preview shows the selected look exactly as it will be recorded.
+/// Draws video frames on screen with Core Image and Metal, so a preview
+/// shows the selected look exactly as it will be recorded or exported. Used
+/// for the live camera and for the video editor.
 ///
-/// Frames arrive on the camera's output queue and are rendered there
-/// straight into a `CAMetalLayer`; nothing touches the main thread. At most
-/// two frames are in flight on the GPU, and further frames are skipped
-/// instead of queued, so the preview never builds up latency.
+/// Frames are rendered on the caller's queue (the camera's output queue,
+/// or the editor's render queue) straight into a `CAMetalLayer`; nothing
+/// touches the main thread. At most two frames are in flight on the GPU, and
+/// further frames are skipped instead of queued, so the preview never builds
+/// up latency.
 ///
 /// Thread-safe.
-final class CameraPreviewRenderer: @unchecked Sendable {
+final class GradedPreviewRenderer: @unchecked Sendable {
 
     enum CompareMode: Sendable, Equatable {
         case off
         /// Original on the left half, graded on the right.
         case split
+    }
+
+    enum ContentMode: Sendable, Equatable {
+        /// Fill the view, cropping the edges (camera).
+        case fill
+        /// Show the whole frame, with black bars (editor).
+        case fit
     }
 
     private struct State {
@@ -29,6 +38,7 @@ final class CameraPreviewRenderer: @unchecked Sendable {
         var rotationAngle: CGFloat = 90
         var isMirrored = false
         var compare: CompareMode = .off
+        var contentMode: ContentMode = .fill
         var isEnabled = true
         var framesInFlight = 0
         var pendingSnapshot: SnapshotRequest?
@@ -89,6 +99,10 @@ final class CameraPreviewRenderer: @unchecked Sendable {
         withState { $0.compare = mode }
     }
 
+    func setContentMode(_ mode: ContentMode) {
+        withState { $0.contentMode = mode }
+    }
+
     /// Stops drawing (for example while the camera is reconfigured).
     func setEnabled(_ enabled: Bool) {
         withState { $0.isEnabled = enabled }
@@ -142,25 +156,26 @@ final class CameraPreviewRenderer: @unchecked Sendable {
         guard canDraw else { return }
 
         let target = current.drawableSize
-        let fitted = Self.aspectFill(oriented, in: target)
         let visible = CGRect(origin: .zero, size: target)
-        var image: CIImage
+        // The frame placed in drawable coordinates (it may extend past the
+        // edges when filling).
+        let placed = current.contentMode == .fill
+            ? Self.aspectFill(oriented, in: target)
+            : Self.aspectFit(oriented, in: target)
+        var image = placed
         if grader.isActive {
-            let graded = grader.apply(to: fitted.image, grainSeed: frameNumber)
+            let graded = grader.apply(to: placed, grainSeed: frameNumber)
             switch current.compare {
             case .off:
                 image = graded
             case .split:
                 let rightHalf = CGRect(x: target.width / 2, y: 0, width: target.width / 2, height: target.height)
-                    .offsetBy(dx: fitted.visibleOrigin.x, dy: fitted.visibleOrigin.y)
-                image = graded.cropped(to: rightHalf).composited(over: fitted.image)
+                image = graded.cropped(to: rightHalf).composited(over: placed)
             }
-        } else {
-            image = fitted.image
         }
         image = image
-            .cropped(to: CGRect(origin: fitted.visibleOrigin, size: target))
-            .transformed(by: CGAffineTransform(translationX: -fitted.visibleOrigin.x, y: -fitted.visibleOrigin.y))
+            .composited(over: CIImage(color: .black).cropped(to: visible))
+            .cropped(to: visible)
 
         guard let drawable = layer.nextDrawable(),
               let commandBuffer = commandQueue.makeCommandBuffer() else {
@@ -210,18 +225,27 @@ final class CameraPreviewRenderer: @unchecked Sendable {
         return result
     }
 
-    /// Scales the image to cover `size`, and returns where the visible
-    /// window (of `size`) starts within it.
-    static func aspectFill(_ image: CIImage, in size: CGSize) -> (image: CIImage, visibleOrigin: CGPoint) {
+    /// Scales the image to cover `size`, centred on it (so it may extend
+    /// past the edges).
+    static func aspectFill(_ image: CIImage, in size: CGSize) -> CIImage {
+        place(image, in: size, scale: { max($0, $1) })
+    }
+
+    /// Scales the image to fit inside `size`, centred.
+    static func aspectFit(_ image: CIImage, in size: CGSize) -> CIImage {
+        place(image, in: size, scale: { min($0, $1) })
+    }
+
+    private static func place(_ image: CIImage, in size: CGSize, scale pick: (CGFloat, CGFloat) -> CGFloat) -> CIImage {
         let extent = image.extent
-        guard extent.width > 0, extent.height > 0 else { return (image, .zero) }
-        let scale = max(size.width / extent.width, size.height / extent.height)
+        guard extent.width > 0, extent.height > 0 else { return image }
+        let scale = pick(size.width / extent.width, size.height / extent.height)
         let scaled = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale)).movedToOrigin()
-        let origin = CGPoint(
-            x: ((scaled.extent.width - size.width) / 2).rounded(),
-            y: ((scaled.extent.height - size.height) / 2).rounded()
+        let offset = CGPoint(
+            x: ((size.width - scaled.extent.width) / 2).rounded(),
+            y: ((size.height - scaled.extent.height) / 2).rounded()
         )
-        return (scaled, origin)
+        return scaled.transformed(by: CGAffineTransform(translationX: offset.x, y: offset.y))
     }
 
     private static func makeSnapshot(of image: CIImage, maxDimension: CGFloat) -> CGImage? {
@@ -269,18 +293,19 @@ final class OnceFlag: @unchecked Sendable {
 
 // MARK: - View
 
-/// Shows the live, graded camera feed drawn by `CameraPreviewRenderer`.
-struct LiveCameraPreview: UIViewRepresentable {
-    let renderer: CameraPreviewRenderer
-    /// Receives the view's layer so the rotation coordinator can follow the
-    /// interface orientation.
-    let onLayerReady: (CALayer) -> Void
+/// Shows the graded frames drawn by a `GradedPreviewRenderer`.
+struct GradedPreviewView: UIViewRepresentable {
+    let renderer: GradedPreviewRenderer
+    var accessibilityLabel = "Camera preview"
+    /// Receives the view's layer (the camera's rotation coordinator follows
+    /// the interface orientation through it).
+    var onLayerReady: (CALayer) -> Void = { _ in }
 
     func makeUIView(context: Context) -> MetalPreviewView {
         let view = MetalPreviewView(renderer: renderer)
         view.backgroundColor = .black
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "Camera preview"
+        view.accessibilityLabel = accessibilityLabel
         onLayerReady(view.layer)
         return view
     }
@@ -294,14 +319,14 @@ struct LiveCameraPreview: UIViewRepresentable {
     final class MetalPreviewView: UIView {
         override class var layerClass: AnyClass { CAMetalLayer.self }
 
-        private let renderer: CameraPreviewRenderer
+        private let renderer: GradedPreviewRenderer
 
         private var metalLayer: CAMetalLayer {
             // The layer class is fixed above, so this cast always succeeds.
             layer as! CAMetalLayer // swiftlint:disable:this force_cast
         }
 
-        init(renderer: CameraPreviewRenderer) {
+        init(renderer: GradedPreviewRenderer) {
             self.renderer = renderer
             super.init(frame: .zero)
             renderer.attach(metalLayer)

@@ -56,7 +56,7 @@ struct PrompterStylePreview: View {
                     .opacity(showsCameraBackdrop ? settings.backgroundOpacity : 1)
 
                 Text(sampleText)
-                    .font(.system(size: settings.fontSize * scale, weight: settings.fontWeight.swiftUIWeight))
+                    .font(.system(size: settings.fontSize * scale, weight: settings.fontWeight.swiftUIWeight, design: settings.fontDesign.swiftUIDesign))
                     .lineSpacing(settings.fontSize * scale * (settings.lineSpacing - 1))
                     .multilineTextAlignment(settings.alignment == .center ? .center : .leading)
                     .foregroundStyle(Color(settings.textColor))
@@ -86,6 +86,17 @@ extension FontWeightOption {
         case .medium: return .medium
         case .semibold: return .semibold
         case .bold: return .bold
+        }
+    }
+}
+
+extension FontDesignOption {
+    var swiftUIDesign: Font.Design {
+        switch self {
+        case .standard: return .default
+        case .rounded: return .rounded
+        case .serif: return .serif
+        case .monospaced: return .monospaced
         }
     }
 }

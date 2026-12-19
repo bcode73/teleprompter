@@ -24,6 +24,9 @@ struct RecordingStudioView: View {
     @State private var isClosing = false
     @State private var reviewItem: RecordingItem?
     @State private var showsLooks = false
+    /// Height of the controls at the bottom, so a prompter placed at the
+    /// bottom sits above them.
+    @State private var controlsHeight: CGFloat = 160
 
     init(model: StudioViewModel) {
         _model = State(initialValue: model)
@@ -43,25 +46,12 @@ struct RecordingStudioView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { revealControls() }
 
-                VStack(spacing: 0) {
-                    PrompterView(
-                        controller: model.prompter,
-                        settings: settings,
-                        isOverCamera: showsCamera,
-                        topInset: proxy.safeAreaInsets.top
-                    )
-                    .frame(height: prompterHeight + proxy.safeAreaInsets.top)
-                    .overlay(alignment: .bottom) {
-                        PrompterProgressBar(prompter: model.prompter)
-                            .opacity(showsCamera ? 1 : 0.6)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .ignoresSafeArea(edges: .top)
+                prompter(height: prompterHeight, in: proxy)
 
                 if showsCamera {
                     cameraStateOverlay
-                        .padding(.top, showsCamera ? prompterHeight : 0)
+                        .padding(.top, placement == .top ? prompterHeight : 0)
+                        .padding(.bottom, placement == .bottom ? prompterHeight + controlsHeight : 0)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
@@ -84,6 +74,15 @@ struct RecordingStudioView: View {
                                 .transition(.opacity)
                         }
                         controlPanel
+                            .background {
+                                GeometryReader { geometry in
+                                    Color.clear
+                                        .onAppear { updateControlsHeight(geometry.size.height) }
+                                        .onChange(of: geometry.size.height) { _, height in
+                                            updateControlsHeight(height)
+                                        }
+                                }
+                            }
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }
@@ -133,6 +132,52 @@ struct RecordingStudioView: View {
 
     // MARK: - Layout
 
+    /// Keeps a bottom prompter clear of the controls and the chips above
+    /// them. Not changed while recording, so the text never jumps.
+    private func updateControlsHeight(_ panelHeight: CGFloat) {
+        guard !model.isRecording, panelHeight > 0 else { return }
+        let chips: CGFloat = showsCamera ? 32 + Theme.Spacing.s : 0
+        controlsHeight = panelHeight + chips + Theme.Spacing.s + Theme.Spacing.xs
+    }
+
+    /// Where the prompter sits over the camera; it fills the screen without one.
+    private var placement: PrompterPlacement {
+        showsCamera ? settings.placement : .top
+    }
+
+    @ViewBuilder
+    private func prompter(height: CGFloat, in proxy: GeometryProxy) -> some View {
+        let progress = PrompterProgressBar(prompter: model.prompter)
+            .opacity(showsCamera ? 1 : 0.6)
+        switch placement {
+        case .top:
+            // Runs under the status bar area, as close to the lens as possible.
+            VStack(spacing: 0) {
+                PrompterView(
+                    controller: model.prompter,
+                    settings: settings,
+                    isOverCamera: showsCamera,
+                    topInset: proxy.safeAreaInsets.top
+                )
+                .frame(height: height + proxy.safeAreaInsets.top)
+                .overlay(alignment: .bottom) { progress }
+                Spacer(minLength: 0)
+            }
+            .ignoresSafeArea(edges: .top)
+        case .center:
+            PrompterView(controller: model.prompter, settings: settings, isOverCamera: true, topInset: 0)
+                .frame(height: height)
+                .overlay(alignment: .bottom) { progress }
+                .frame(maxHeight: .infinity, alignment: .center)
+        case .bottom:
+            PrompterView(controller: model.prompter, settings: settings, isOverCamera: true, topInset: 0)
+                .frame(height: height)
+                .overlay(alignment: .bottom) { progress }
+                .padding(.bottom, controlsHeight)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+
     private func visiblePrompterHeight(in size: CGSize, isLandscape: Bool) -> CGFloat {
         guard showsCamera else { return size.height }
         let fraction = isLandscape ? min(1, settings.prompterHeightFraction + 0.25) : settings.prompterHeightFraction
@@ -142,7 +187,7 @@ struct RecordingStudioView: View {
     @ViewBuilder
     private var backdrop: some View {
         if let camera = model.camera {
-            LiveCameraPreview(renderer: camera.preview) { layer in
+            GradedPreviewView(renderer: camera.preview) { layer in
                 model.previewLayerReady(layer)
             }
             .overlay {

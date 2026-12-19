@@ -13,7 +13,9 @@ import Foundation
 /// * Silence produces no new words, so the position simply holds.
 /// * Small forward moves need little evidence; larger jumps need several
 ///   matching words, so a single misrecognised word cannot fling the script
-///   ahead.
+///   ahead. Very common words ("the", "to", "you") count as half a match,
+///   and a jump always needs at least two distinctive words, so off-script
+///   talk cannot drag the script along on function words and one lucky match.
 /// * Moving backwards (re-reading a sentence) needs strong evidence, and tiny
 ///   backwards revisions from the recogniser are ignored.
 /// * The search window is bounded, and nearer candidates win ties, so
@@ -51,6 +53,14 @@ public struct VoiceFollowTracker: Sendable {
             }
         }
 
+        /// How much a matched common word ("the", "to", "you") counts
+        /// towards the evidence for a jump, relative to a distinctive word.
+        public var commonWordWeight = 0.5
+        /// Forward moves longer than this need weighted evidence including
+        /// `requiredDistinctiveMatches` distinctive (non-common) words.
+        let maximumStepDistance = 3
+        let requiredDistinctiveMatches = 2
+
         /// Minimum number of matched words needed to move backward.
         let requiredBackwardMatches = 3
         /// Backward moves smaller than this are treated as recogniser noise.
@@ -59,12 +69,15 @@ public struct VoiceFollowTracker: Sendable {
 
     public let words: [String]
     public let configuration: Configuration
+    /// How much each script word counts as evidence when matched.
+    let weights: [Double]
     public private(set) var position: Int = 0
 
     /// - Parameter words: The script's normalised words, in reading order.
     public init(words: [String], configuration: Configuration = Configuration()) {
         self.words = words
         self.configuration = configuration
+        self.weights = words.map { CommonWords.contains($0) ? configuration.commonWordWeight : 1 }
     }
 
     public init(tokens: [ScriptToken], configuration: Configuration = Configuration()) {
@@ -98,11 +111,17 @@ public struct VoiceFollowTracker: Sendable {
         if distance > 0 {
             // Only words matched at or beyond the current position are
             // evidence for moving forward; words already read do not count.
-            guard candidate.newMatches >= configuration.requiredMatches(forForwardDistance: distance) else { return nil }
+            guard candidate.newMatches >= 1 else { return nil }
+            if distance > configuration.maximumStepDistance {
+                let required = Double(configuration.requiredMatches(forForwardDistance: distance))
+                guard candidate.newEvidence >= required - 0.0001,
+                      candidate.newDistinctiveMatches >= configuration.requiredDistinctiveMatches else { return nil }
+            }
         } else {
             guard -distance >= configuration.minimumBackwardDistance,
                   candidate.endsOnLastSpokenWord,
-                  candidate.matches >= configuration.requiredBackwardMatches else { return nil }
+                  candidate.matches >= configuration.requiredBackwardMatches,
+                  candidate.evidence >= Double(configuration.requiredBackwardMatches) - 0.0001 else { return nil }
         }
         position = candidate.position
         return position
@@ -117,6 +136,12 @@ public struct VoiceFollowTracker: Sendable {
         let matches: Int
         /// Matches against script words at or after the current position.
         let newMatches: Int
+        /// `matches`, with common words weighted down.
+        let evidence: Double
+        /// `newMatches`, with common words weighted down.
+        let newEvidence: Double
+        /// New matches against words that are not common words.
+        let newDistinctiveMatches: Int
         let score: Double
         /// False when the alignment ignored the most recent spoken word.
         let endsOnLastSpokenWord: Bool
@@ -134,12 +159,16 @@ public struct VoiceFollowTracker: Sendable {
         var score = Array(repeating: Array(repeating: 0.0, count: columns), count: rows)
         var matches = Array(repeating: Array(repeating: 0, count: columns), count: rows)
         var newMatches = Array(repeating: Array(repeating: 0, count: columns), count: rows)
+        var evidence = Array(repeating: Array(repeating: 0.0, count: columns), count: rows)
+        var newEvidence = Array(repeating: Array(repeating: 0.0, count: columns), count: rows)
+        var newDistinctive = Array(repeating: Array(repeating: 0, count: columns), count: rows)
 
         for i in 1..<rows {
             let spokenWord = tail[i - 1]
             let isLastWord = i == rows - 1
             for j in 1..<columns {
                 let scriptWord = window[lower + j - 1]
+                let weight = weights[lower + j - 1]
                 let isNewWord = lower + j - 1 >= position
                 let similarity = WordSimilarity.score(
                     spoken: spokenWord,
@@ -159,27 +188,44 @@ public struct VoiceFollowTracker: Sendable {
                 var best = 0.0
                 var bestMatches = 0
                 var bestNewMatches = 0
+                var bestEvidence = 0.0
+                var bestNewEvidence = 0.0
+                var bestNewDistinctive = 0
                 let diagonal = score[i - 1][j - 1] + substitution
                 if diagonal > best {
+                    let counts = isMatch
+                    let countsAsNew = isMatch && isNewWord
                     best = diagonal
-                    bestMatches = matches[i - 1][j - 1] + (isMatch ? 1 : 0)
-                    bestNewMatches = newMatches[i - 1][j - 1] + (isMatch && isNewWord ? 1 : 0)
+                    bestMatches = matches[i - 1][j - 1] + (counts ? 1 : 0)
+                    bestNewMatches = newMatches[i - 1][j - 1] + (countsAsNew ? 1 : 0)
+                    bestEvidence = evidence[i - 1][j - 1] + (counts ? weight : 0)
+                    bestNewEvidence = newEvidence[i - 1][j - 1] + (countsAsNew ? weight : 0)
+                    bestNewDistinctive = newDistinctive[i - 1][j - 1] + (countsAsNew && weight >= 1 ? 1 : 0)
                 }
                 let skipSpoken = score[i - 1][j] + configuration.gapPenalty
                 if skipSpoken > best {
                     best = skipSpoken
                     bestMatches = matches[i - 1][j]
                     bestNewMatches = newMatches[i - 1][j]
+                    bestEvidence = evidence[i - 1][j]
+                    bestNewEvidence = newEvidence[i - 1][j]
+                    bestNewDistinctive = newDistinctive[i - 1][j]
                 }
                 let skipScript = score[i][j - 1] + configuration.gapPenalty
                 if skipScript > best {
                     best = skipScript
                     bestMatches = matches[i][j - 1]
                     bestNewMatches = newMatches[i][j - 1]
+                    bestEvidence = evidence[i][j - 1]
+                    bestNewEvidence = newEvidence[i][j - 1]
+                    bestNewDistinctive = newDistinctive[i][j - 1]
                 }
                 score[i][j] = best
                 matches[i][j] = bestMatches
                 newMatches[i][j] = bestNewMatches
+                evidence[i][j] = bestEvidence
+                newEvidence[i][j] = bestNewEvidence
+                newDistinctive[i][j] = bestNewDistinctive
             }
         }
 
@@ -212,6 +258,9 @@ public struct VoiceFollowTracker: Sendable {
                         position: candidatePosition,
                         matches: matches[row][j],
                         newMatches: newMatches[row][j],
+                        evidence: evidence[row][j],
+                        newEvidence: newEvidence[row][j],
+                        newDistinctiveMatches: newDistinctive[row][j],
                         score: raw,
                         endsOnLastSpokenWord: row == rows - 1
                     )
@@ -225,4 +274,25 @@ public struct VoiceFollowTracker: Sendable {
         }
         return bestCandidate
     }
+}
+
+/// Very frequent English words. They match all over a script, so on their own
+/// they are weak evidence of where the speaker is. Forms are normalised
+/// (lowercase, apostrophes folded).
+enum CommonWords {
+    static func contains(_ word: String) -> Bool {
+        words.contains(word)
+    }
+
+    static let words: Set<String> = [
+        "a", "an", "the", "and", "or", "but", "so", "if", "then", "than", "as", "of", "to", "in",
+        "on", "at", "by", "for", "with", "from", "up", "out", "into", "about", "over", "off",
+        "i", "me", "my", "we", "us", "our", "you", "your", "he", "him", "his", "she", "her",
+        "it", "its", "they", "them", "their", "this", "that", "these", "those", "there", "here",
+        "is", "am", "are", "was", "were", "be", "been", "being", "do", "does", "did", "have",
+        "has", "had", "will", "would", "can", "could", "should", "just", "not", "no", "yes",
+        "all", "some", "what", "when", "where", "who", "how", "why", "which", "very", "really",
+        "also", "too", "now", "well", "oh", "ok", "okay", "like", "get", "got", "go", "im",
+        "dont", "thats", "youre", "theyre", "lets", "1",
+    ]
 }

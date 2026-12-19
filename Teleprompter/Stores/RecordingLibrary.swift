@@ -134,6 +134,35 @@ final class RecordingLibrary {
         return item
     }
 
+    /// A fresh location for an export in progress.
+    func makeTemporaryExportURL() -> URL {
+        temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-edit.mov")
+    }
+
+    /// Replaces a video's file with an edited version, keeping its place in
+    /// the library. Only called after the user confirmed it.
+    @discardableResult
+    func replaceVideo(of item: RecordingItem, with editedURL: URL, draft: Draft) throws -> RecordingItem {
+        let destination = url(for: item)
+        _ = try FileManager.default.replaceItemAt(destination, withItemAt: editedURL)
+        let size = (try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        var updated = self.item(withID: item.id) ?? item
+        updated.duration = draft.duration
+        updated.pixelWidth = draft.pixelWidth
+        updated.pixelHeight = draft.pixelHeight
+        updated.frameRate = draft.frameRate
+        updated.fileSize = Int64(size)
+        // The copy in Photos (if any) is the old version.
+        updated.savedToPhotos = false
+        if let index = items.firstIndex(where: { $0.id == item.id }) {
+            items[index] = updated
+        }
+        try? FileManager.default.removeItem(at: thumbnailURL(for: item))
+        thumbnailCache.removeObject(forKey: item.id.uuidString as NSString)
+        writeIndex()
+        return updated
+    }
+
     func markSavedToPhotos(_ item: RecordingItem) {
         guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
         items[index].savedToPhotos = true

@@ -52,7 +52,9 @@ final class GradeRenderer: @unchecked Sendable {
     /// Changes the look without blocking the caller: the colour table is
     /// built in the background, and when several changes arrive quickly
     /// (dragging a slider) only the latest is built.
-    func update(_ look: ResolvedLook?) {
+    /// - Parameter applied: Called (on a background queue) once this look is
+    ///   in use, unless a newer change replaced it first.
+    func update(_ look: ResolvedLook?, applied: (@Sendable () -> Void)? = nil) {
         lock.lock()
         requestGeneration += 1
         let generation = requestGeneration
@@ -64,6 +66,7 @@ final class GradeRenderer: @unchecked Sendable {
             self.lock.unlock()
             guard isLatest else { return }
             self.setLook(look)
+            applied?()
         }
     }
 

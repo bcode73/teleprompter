@@ -2,13 +2,16 @@ import AVKit
 import SwiftUI
 import TeleprompterCore
 
-/// Plays a recording and offers Save to Photos, Share and Delete.
+/// Plays a recording and offers Edit, Save to Photos, Share and Delete.
 struct VideoDetailView: View {
     let item: RecordingItem
     /// True when shown in a sheet (from the studio) rather than pushed.
     var showsDoneButton = false
 
     @Environment(RecordingLibrary.self) private var library
+    @Environment(LooksStore.self) private var looks
+    @Environment(EntitlementStore.self) private var entitlements
+    @Environment(PreferencesStore.self) private var preferences
     @Environment(\.dismiss) private var dismiss
 
     @State private var player: AVPlayer?
@@ -16,6 +19,7 @@ struct VideoDetailView: View {
     @State private var saveMessage: String?
     @State private var saveFailed = false
     @State private var confirmsDelete = false
+    @State private var editor: VideoEditorModel?
 
     /// The latest copy of the item (for example after saving to Photos).
     private var current: RecordingItem { library.item(withID: item.id) ?? item }
@@ -41,6 +45,13 @@ struct VideoDetailView: View {
             }
 
             Section {
+                Button {
+                    openEditor()
+                } label: {
+                    Label("Edit Video", systemImage: "slider.horizontal.below.rectangle")
+                }
+                .disabled(!fileExists)
+
                 Button {
                     Task { await saveToPhotos() }
                 } label: {
@@ -106,6 +117,9 @@ struct VideoDetailView: View {
         .onDisappear {
             player?.pause()
         }
+        .fullScreenCover(item: $editor, onDismiss: reloadPlayer) { model in
+            VideoEditorView(model: model)
+        }
         .confirmationDialog("Delete this video?", isPresented: $confirmsDelete, titleVisibility: .visible) {
             Button("Delete Video", role: .destructive) {
                 player?.pause()
@@ -118,6 +132,26 @@ struct VideoDetailView: View {
                  ? "It will be removed from this app. The copy in your photo library is not affected."
                  : "This video hasn't been saved to Photos. Deleting it can't be undone.")
         }
+    }
+
+    private func openEditor() {
+        player?.pause()
+        editor = VideoEditorModel(
+            item: current,
+            library: library,
+            looks: looks,
+            entitlements: entitlements,
+            preferences: preferences
+        )
+    }
+
+    /// The file may have been replaced by the editor.
+    private func reloadPlayer() {
+        guard fileExists else {
+            player = nil
+            return
+        }
+        player = AVPlayer(url: library.url(for: item))
     }
 
     private func saveToPhotos() async {

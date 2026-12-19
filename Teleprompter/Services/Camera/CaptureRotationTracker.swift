@@ -9,11 +9,11 @@ final class CaptureRotationTracker {
     private var coordinator: AVCaptureDevice.RotationCoordinator?
     private var observation: NSKeyValueObservation?
     private weak var previewLayer: CALayer?
-    private var renderer: CameraPreviewRenderer?
+    private var renderer: GradedPreviewRenderer?
 
     /// The layer showing the preview (its window's orientation is followed)
     /// and the renderer that draws into it.
-    func setPreview(layer: CALayer, renderer: CameraPreviewRenderer) {
+    func setPreview(layer: CALayer, renderer: GradedPreviewRenderer) {
         previewLayer = layer
         self.renderer = renderer
     }

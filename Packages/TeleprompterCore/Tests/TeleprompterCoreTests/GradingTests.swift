@@ -585,3 +585,57 @@ final class LookLibraryTests: XCTestCase {
         XCTAssertEqual(LookLibrary.decode(from: messy).favoriteIDs, ["cinematic.noir"])
     }
 }
+
+final class ExportPlanningTests: XCTestCase {
+
+    func testOnlyLooksNeedRendering() {
+        XCTAssertEqual(ExportPlanning.method(hasLook: false), .passthrough)
+        XCTAssertEqual(ExportPlanning.method(hasLook: true), .render)
+    }
+
+    func testBitRateKeepsSourceQualityWithinBounds() {
+        // A high-quality source keeps its rate.
+        XCTAssertEqual(
+            ExportPlanning.videoBitRate(sourceBitRate: 20_000_000, width: 1920, height: 1080, frameRate: 30, codec: .hevc),
+            20_000_000
+        )
+        // A low or unknown source rate is raised to the floor for the size.
+        let floor = ExportPlanning.videoBitRate(sourceBitRate: nil, width: 1920, height: 1080, frameRate: 30, codec: .hevc)
+        XCTAssertEqual(floor, Int((1920.0 * 1080 * 30 * 0.07).rounded()))
+        XCTAssertGreaterThan(
+            ExportPlanning.videoBitRate(sourceBitRate: nil, width: 1920, height: 1080, frameRate: 30, codec: .h264),
+            floor
+        )
+        XCTAssertEqual(
+            ExportPlanning.videoBitRate(sourceBitRate: 900_000_000, width: 3840, height: 2160, frameRate: 60, codec: .h264),
+            150_000_000
+        )
+        XCTAssertGreaterThanOrEqual(
+            ExportPlanning.videoBitRate(sourceBitRate: .nan, width: 0, height: 0, frameRate: .infinity, codec: .hevc),
+            1_000_000
+        )
+    }
+
+    func testEstimatedSizeAndRoom() {
+        let estimate = ExportPlanning.estimatedBytes(sourceFileSize: 1_000_000_000, sourceDuration: 100, keptDuration: 50, method: .render)
+        XCTAssertEqual(estimate, 650_000_000)
+        XCTAssertEqual(ExportPlanning.estimatedBytes(sourceFileSize: 0, sourceDuration: 10, keptDuration: 5, method: .render), 0)
+        XCTAssertTrue(ExportPlanning.hasRoom(availableBytes: nil, estimatedBytes: estimate))
+        XCTAssertFalse(ExportPlanning.hasRoom(availableBytes: estimate, estimatedBytes: estimate))
+        XCTAssertTrue(ExportPlanning.hasRoom(availableBytes: estimate + ExportPlanning.reserveBytes, estimatedBytes: estimate))
+    }
+
+    func testProgressIsClamped() {
+        XCTAssertEqual(ExportPlanning.progress(at: 5, start: 2, duration: 6), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(ExportPlanning.progress(at: 0, start: 2, duration: 6), 0)
+        XCTAssertEqual(ExportPlanning.progress(at: 20, start: 2, duration: 6), 1)
+        XCTAssertEqual(ExportPlanning.progress(at: 3, start: 2, duration: 0), 0)
+    }
+
+    func testEditedTitles() {
+        XCTAssertEqual(ExportPlanning.editedTitle("Intro"), "Intro (Edited)")
+        XCTAssertEqual(ExportPlanning.editedTitle("Intro (Edited)"), "Intro (Edited)")
+        XCTAssertEqual(ExportPlanning.editedTitle(nil), "Edited Recording")
+        XCTAssertEqual(ExportPlanning.editedTitle("  "), "Edited Recording")
+    }
+}

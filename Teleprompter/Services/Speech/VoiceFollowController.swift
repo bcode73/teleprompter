@@ -49,7 +49,7 @@ final class VoiceFollowController {
         tracker = VoiceFollowTracker(tokens: tokenIndex.tokens)
         contextualStrings = Self.distinctiveWords(in: text, tokens: tokenIndex.tokens)
         speech.onEvent = { @Sendable [weak self] event in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.handle(event)
             }
         }
