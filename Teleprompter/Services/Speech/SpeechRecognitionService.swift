@@ -161,12 +161,17 @@ final class SpeechRecognitionService: @unchecked Sendable {
             // Delivered on the main queue (recognizer.queue).
             guard let self else { return }
             if let result {
-                let words = result.bestTranscription.segments.map(\.substring)
-                if !self.hasReportedListening {
-                    self.hasReportedListening = true
-                    self.onEvent?(.listening)
+                // A rotated request's late final result describes speech
+                // that has already been followed; only the current request
+                // drives the position.
+                if self.isCurrent(newRequest) {
+                    let words = result.bestTranscription.segments.map(\.substring)
+                    if !self.hasReportedListening {
+                        self.hasReportedListening = true
+                        self.onEvent?(.listening)
+                    }
+                    self.onEvent?(.transcript(words: words, isFinal: result.isFinal))
                 }
-                self.onEvent?(.transcript(words: words, isFinal: result.isFinal))
                 if result.isFinal {
                     self.requestEnded(newRequest, error: nil)
                 }
@@ -199,10 +204,14 @@ final class SpeechRecognitionService: @unchecked Sendable {
         startRequest()
     }
 
-    private func requestEnded(_ endedRequest: SFSpeechAudioBufferRecognitionRequest, error: Error?) {
+    private func isCurrent(_ candidate: SFSpeechAudioBufferRecognitionRequest) -> Bool {
         lock.lock()
-        let isCurrent = request === endedRequest
-        lock.unlock()
+        defer { lock.unlock() }
+        return request === candidate
+    }
+
+    private func requestEnded(_ endedRequest: SFSpeechAudioBufferRecognitionRequest, error: Error?) {
+        let isCurrent = isCurrent(endedRequest)
         // Only the current request's end needs a restart; rotated requests
         // finishing late are expected.
         guard isActive, isCurrent else { return }
