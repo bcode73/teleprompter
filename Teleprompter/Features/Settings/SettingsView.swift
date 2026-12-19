@@ -12,6 +12,7 @@ struct SettingsView: View {
     @State private var speechLocales: [Locale] = []
     @State private var confirmsDeleteAll = false
     @State private var freeSpace: Int64?
+    @State private var lockedFeature: PremiumFeature?
 
     var body: some View {
         @Bindable var preferences = preferences
@@ -51,9 +52,9 @@ struct SettingsView: View {
             }
 
             Section {
-                Picker("Default Scrolling", selection: $preferences.teleprompter.scrollMode) {
+                Picker("Default Scrolling", selection: scrollModeBinding) {
                     ForEach(ScrollMode.allCases, id: \.self) { mode in
-                        Text(mode.title).tag(mode)
+                        Text(optionTitle(mode.title, isLocked: !access.isAvailable(scrollMode: mode))).tag(mode)
                     }
                 }
                 LabeledSlider(
@@ -141,6 +142,19 @@ struct SettingsView: View {
             } header: {
                 Text("About")
             }
+
+            #if DEBUG
+            Section {
+                Toggle("Simulate Free Tier", isOn: Binding(
+                    get: { entitlements.simulatesFreeTier },
+                    set: { entitlements.setSimulatesFreeTier($0) }
+                ))
+            } header: {
+                Text("Developer")
+            } footer: {
+                Text("Debug builds only. Shows the app as a free user will see it once Pro launches: Pro looks, Voice Follow, 4K, 24 and 60 fps, custom looks and editor adjustments are locked.")
+            }
+            #endif
         }
         .navigationTitle("Settings")
         .task {
@@ -161,6 +175,7 @@ struct SettingsView: View {
         } message: {
             Text("This removes every video from the app. Copies saved to Photos aren't affected. This can't be undone.")
         }
+        .proLockedAlert($lockedFeature)
     }
 
     private var access: FeatureAccess { entitlements.access }
@@ -189,8 +204,27 @@ struct SettingsView: View {
         Binding(
             get: { preferences.recording.resolution },
             set: { value in
-                guard access.isAvailable(resolution: value) else { return }
+                guard access.isAvailable(resolution: value) else {
+                    lockedFeature = .advancedRecording
+                    return
+                }
                 preferences.recording.resolution = value
+            }
+        )
+    }
+
+    private var scrollModeBinding: Binding<ScrollMode> {
+        Binding(
+            get: {
+                let mode = preferences.teleprompter.scrollMode
+                return access.isAvailable(scrollMode: mode) ? mode : .automatic
+            },
+            set: { mode in
+                guard access.isAvailable(scrollMode: mode) else {
+                    lockedFeature = .voiceFollow
+                    return
+                }
+                preferences.teleprompter.scrollMode = mode
             }
         )
     }
@@ -199,7 +233,10 @@ struct SettingsView: View {
         Binding(
             get: { preferences.recording.frameRate },
             set: { value in
-                guard access.isAvailable(frameRate: value) else { return }
+                guard access.isAvailable(frameRate: value) else {
+                    lockedFeature = .advancedRecording
+                    return
+                }
                 preferences.recording.frameRate = value
             }
         )

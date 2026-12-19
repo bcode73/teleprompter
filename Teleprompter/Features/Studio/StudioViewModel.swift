@@ -117,6 +117,11 @@ final class StudioViewModel {
 
     var access: FeatureAccess { entitlements.access }
     var lookTitle: String { looks.title(for: look) }
+
+    /// A scroll mode's name, marked "(Pro)" when the plan doesn't include it.
+    func scrollModeTitle(_ mode: ScrollMode) -> String {
+        !access.isAvailable(scrollMode: mode) && access.showsProBadges ? "\(mode.title) (Pro)" : mode.title
+    }
     var hasActiveLook: Bool { looks.resolve(look) != nil }
     var zoomRange: ClosedRange<CGFloat> { activeFormat?.zoomRange ?? 1...1 }
 

@@ -13,7 +13,7 @@ enum GradingContext {
         let options: [CIContextOption: Any] = [
             // Video frames are never re-rendered, so caching only costs memory.
             .cacheIntermediates: false,
-            .workingFormat: CIFormat.RGBAh,
+            .workingFormat: NSNumber(value: CIFormat.RGBAh.rawValue),
         ]
         if let device {
             return CIContext(mtlDevice: device, options: options)

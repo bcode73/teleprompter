@@ -24,6 +24,7 @@ struct RecordingStudioView: View {
     @State private var isClosing = false
     @State private var reviewItem: RecordingItem?
     @State private var showsLooks = false
+    @State private var lockedFeature: PremiumFeature?
     /// Height of the controls at the bottom, so a prompter placed at the
     /// bottom sits above them.
     @State private var controlsHeight: CGFloat = 160
@@ -128,6 +129,7 @@ struct RecordingStudioView: View {
                 VideoDetailView(item: item, showsDoneButton: true)
             }
         }
+        .proLockedAlert($lockedFeature)
     }
 
     // MARK: - Layout
@@ -650,10 +652,16 @@ struct RecordingStudioView: View {
         Menu {
             Picker("Scrolling", selection: Binding(
                 get: { model.scrollMode },
-                set: { mode in Task { await model.setScrollMode(mode) } }
+                set: { mode in
+                    guard model.access.isAvailable(scrollMode: mode) else {
+                        lockedFeature = .voiceFollow
+                        return
+                    }
+                    Task { await model.setScrollMode(mode) }
+                }
             )) {
                 ForEach(ScrollMode.allCases, id: \.self) { mode in
-                    Label(mode.title, systemImage: mode.systemImage).tag(mode)
+                    Label(model.scrollModeTitle(mode), systemImage: mode.systemImage).tag(mode)
                 }
             }
         } label: {

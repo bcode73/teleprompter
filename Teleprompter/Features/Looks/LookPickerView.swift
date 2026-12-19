@@ -112,14 +112,7 @@ struct LookPickerView: View {
         } message: {
             Text("Videos already recorded with it don't change.")
         }
-        .alert(
-            "Included with Pro",
-            isPresented: Binding(get: { lockedFeature != nil }, set: { if !$0 { lockedFeature = nil } })
-        ) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("\(lockedFeature?.title ?? "This feature") is part of Teleprompter Pro.")
-        }
+        .proLockedAlert($lockedFeature)
     }
 
     // MARK: - Sections

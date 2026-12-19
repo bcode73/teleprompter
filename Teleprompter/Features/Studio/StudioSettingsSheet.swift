@@ -8,6 +8,7 @@ struct StudioSettingsSheet: View {
 
     @Environment(PreferencesStore.self) private var preferences
     @Environment(\.dismiss) private var dismiss
+    @State private var lockedFeature: PremiumFeature?
 
     var body: some View {
         @Bindable var preferences = preferences
@@ -16,10 +17,16 @@ struct StudioSettingsSheet: View {
                 Section {
                     Picker("Scrolling", selection: Binding(
                         get: { model.scrollMode },
-                        set: { mode in Task { await model.setScrollMode(mode) } }
+                        set: { mode in
+                            guard model.access.isAvailable(scrollMode: mode) else {
+                                lockedFeature = .voiceFollow
+                                return
+                            }
+                            Task { await model.setScrollMode(mode) }
+                        }
                     )) {
                         ForEach(ScrollMode.allCases, id: \.self) { mode in
-                            Text(mode.title).tag(mode)
+                            Text(model.scrollModeTitle(mode)).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -90,6 +97,7 @@ struct StudioSettingsSheet: View {
                 }
             }
         }
+        .proLockedAlert($lockedFeature)
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .presentationContentInteraction(.scrolls)

@@ -20,6 +20,7 @@ struct TeleprompterSetupView: View {
     @State private var hasCamera = true
     @State private var voiceProblem: String?
     @State private var speechLocales: [Locale] = []
+    @State private var lockedFeature: PremiumFeature?
 
     private var trimmedContent: String {
         script.content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,6 +85,7 @@ struct TeleprompterSetupView: View {
         .fullScreenCover(item: $studio) { model in
             RecordingStudioView(model: model)
         }
+        .proLockedAlert($lockedFeature)
     }
 
     // MARK: - Sections
@@ -114,14 +116,14 @@ struct TeleprompterSetupView: View {
 
     private func scrollingSection(bindings: Bindable<PreferencesStore>) -> some View {
         Section {
-            Picker("Scrolling", selection: bindings.teleprompter.scrollMode) {
+            Picker("Scrolling", selection: scrollModeBinding) {
                 ForEach(ScrollMode.allCases, id: \.self) { mode in
-                    Text(mode.title).tag(mode)
+                    Text(optionTitle(mode.title, isLocked: !access.isAvailable(scrollMode: mode))).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
 
-            if preferences.teleprompter.scrollMode == .automatic {
+            if effectiveScrollMode == .automatic {
                 LabeledSlider(
                     title: "Speed",
                     value: bindings.teleprompter.wordsPerMinute,
@@ -141,7 +143,7 @@ struct TeleprompterSetupView: View {
         } header: {
             Text("Scrolling")
         } footer: {
-            if preferences.teleprompter.scrollMode == .automatic {
+            if effectiveScrollMode == .automatic {
                 Text("Most people speak at 130–160 words per minute. You can change the speed while prompting.")
             } else {
                 Text("Voice Follow uses speech recognition on this iPhone to move the text as you speak. Audio never leaves your device.")
@@ -181,6 +183,61 @@ struct TeleprompterSetupView: View {
         return denied.contains(permissions.status(.speechRecognition)) || denied.contains(permissions.status(.microphone))
     }
 
+    // MARK: - Plan
+
+    private var access: FeatureAccess { entitlements.access }
+
+    /// The mode that will actually be used: Voice Follow falls back to Auto
+    /// Scroll when the plan doesn't include it.
+    private var effectiveScrollMode: ScrollMode {
+        let mode = preferences.teleprompter.scrollMode
+        return access.isAvailable(scrollMode: mode) ? mode : .automatic
+    }
+
+    private func optionTitle(_ title: String, isLocked: Bool) -> String {
+        isLocked && access.showsProBadges ? "\(title) (Pro)" : title
+    }
+
+    /// Choices outside the user's plan explain themselves instead of applying.
+    private var scrollModeBinding: Binding<ScrollMode> {
+        Binding(
+            get: { effectiveScrollMode },
+            set: { mode in
+                guard access.isAvailable(scrollMode: mode) else {
+                    lockedFeature = .voiceFollow
+                    return
+                }
+                preferences.teleprompter.scrollMode = mode
+            }
+        )
+    }
+
+    private var resolutionBinding: Binding<VideoResolution> {
+        Binding(
+            get: { access.sanitized(preferences.recording).resolution },
+            set: { value in
+                guard access.isAvailable(resolution: value) else {
+                    lockedFeature = .advancedRecording
+                    return
+                }
+                preferences.recording.resolution = value
+            }
+        )
+    }
+
+    private var frameRateBinding: Binding<FrameRateOption> {
+        Binding(
+            get: { access.sanitized(preferences.recording).frameRate },
+            set: { value in
+                guard access.isAvailable(frameRate: value) else {
+                    lockedFeature = .advancedRecording
+                    return
+                }
+                preferences.recording.frameRate = value
+            }
+        )
+    }
+
     private func recordingSection(bindings: Bindable<PreferencesStore>) -> some View {
         Section {
             Picker("Camera", selection: bindings.recording.camera) {
@@ -190,14 +247,14 @@ struct TeleprompterSetupView: View {
             }
             .pickerStyle(.segmented)
 
-            Picker("Resolution", selection: bindings.recording.resolution) {
+            Picker("Resolution", selection: resolutionBinding) {
                 ForEach(VideoResolution.allCases, id: \.self) { resolution in
-                    Text(resolution.title).tag(resolution)
+                    Text(optionTitle(resolution.title, isLocked: !access.isAvailable(resolution: resolution))).tag(resolution)
                 }
             }
-            Picker("Frame Rate", selection: bindings.recording.frameRate) {
+            Picker("Frame Rate", selection: frameRateBinding) {
                 ForEach(FrameRateOption.allCases, id: \.self) { rate in
-                    Text(rate.title).tag(rate)
+                    Text(optionTitle(rate.title, isLocked: !access.isAvailable(frameRate: rate))).tag(rate)
                 }
             }
             Picker("Countdown", selection: bindings.teleprompter.countdown) {
@@ -216,7 +273,7 @@ struct TeleprompterSetupView: View {
         guard hasCamera else {
             return "No camera is available on this device. Choose Prompter Only to read your script."
         }
-        let settings = preferences.recording
+        let settings = access.sanitized(preferences.recording)
         let position = settings.camera.title.lowercased()
         guard let best = effectiveFormat() else {
             return "The \(position) camera doesn't report any supported formats."
@@ -230,7 +287,7 @@ struct TeleprompterSetupView: View {
 
     /// The best supported combination at or below the requested one.
     private func effectiveFormat() -> (resolution: VideoResolution, frameRate: FrameRateOption)? {
-        let settings = preferences.recording
+        let settings = access.sanitized(preferences.recording)
         let resolutions = VideoResolution.allCases.filter { $0 <= settings.resolution }.sorted(by: >)
         for resolution in resolutions {
             let rates = supportedFormats[resolution] ?? []
