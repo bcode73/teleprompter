@@ -144,6 +144,38 @@ final class RecordingLibraryTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: reloaded.url(for: item).path))
     }
 
+    func testReplaceVideoKeepsTheEntryAndUpdatesIt() async throws {
+        let library = RecordingLibrary(rootDirectory: root)
+        await library.load()
+        let temporary = library.makeTemporaryRecordingURL()
+        try Data(repeating: 1, count: 2_000).write(to: temporary)
+        let item = try library.addRecording(
+            from: temporary,
+            draft: .init(duration: 10, pixelWidth: 1080, pixelHeight: 1920, frameRate: 30, scriptTitle: "Intro")
+        )
+        library.markSavedToPhotos(item)
+
+        let edited = library.makeTemporaryExportURL()
+        try Data(repeating: 2, count: 500).write(to: edited)
+        let updated = try library.replaceVideo(
+            of: item,
+            with: edited,
+            draft: .init(duration: 4, pixelWidth: 1080, pixelHeight: 1920, frameRate: 30, scriptTitle: "Intro")
+        )
+
+        XCTAssertEqual(updated.id, item.id)
+        XCTAssertEqual(updated.duration, 4)
+        XCTAssertEqual(updated.fileSize, 500)
+        XCTAssertFalse(updated.savedToPhotos, "the copy in Photos is the old version")
+        XCTAssertEqual(library.items.map(\.id), [item.id])
+        XCTAssertEqual(try Data(contentsOf: library.url(for: item)), Data(repeating: 2, count: 500))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: edited.path))
+
+        let reloaded = RecordingLibrary(rootDirectory: root)
+        await reloaded.load()
+        XCTAssertEqual(reloaded.items.first?.duration, 4)
+    }
+
     func testEntriesForMissingFilesAreDropped() async throws {
         let library = RecordingLibrary(rootDirectory: root)
         let temporary = library.makeTemporaryRecordingURL()
