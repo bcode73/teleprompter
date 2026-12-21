@@ -70,7 +70,7 @@ struct CinematicBackdrop: View {
             }
             FilmGrain(seed: 11)
                 .blendMode(.overlay)
-                .opacity(0.5)
+                .opacity(0.18)
             // Vignette.
             RadialGradient(colors: [.clear, .black.opacity(0.55)], center: .center, startRadius: 60, endRadius: 320)
         }

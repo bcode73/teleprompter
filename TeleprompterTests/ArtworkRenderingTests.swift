@@ -16,27 +16,24 @@ final class ArtworkRenderingTests: XCTestCase {
                 title: "Photo",
                 subtitle: "Cinematic looks, live",
                 scene: .night,
-                height: 210,
+                height: 170,
                 readoutLeading: "ƒ1.8  1/125  ISO 200",
                 readoutTrailing: "4:3  HEIF",
                 showsRec: false
             ) {}
             HStack(spacing: 12) {
-                CaptureTile(title: "Video", subtitle: "Record with a look", scene: .goldenHour, height: 180,
+                CaptureTile(title: "Video", subtitle: "Record with a look", scene: .goldenHour, height: 150,
                             readoutLeading: "REC", readoutTrailing: "4K  24", showsRec: true) {}
-                CaptureTile(title: "Prompter", subtitle: "Read on camera", scene: .stage, height: 180,
-                            readoutLeading: "140 WPM", readoutTrailing: "", showsRec: false, showsScript: true) {}
+                CaptureTile(title: "Prompter", subtitle: "Read on camera", scene: .stage, height: 150,
+                            readoutLeading: "140 WPM", readoutTrailing: "", showsRec: false) {}
             }
             HStack(spacing: 8) {
                 ForEach(LookSample.all) { LookSampleFrame(sample: $0) }
             }
-            FilmStripPlaceholder()
-                .frame(height: 92)
         }
         .padding(20)
         .frame(width: 390)
-        .background(Color.black)
-        .environment(\.colorScheme, .dark)
+        .background(Color(uiColor: .systemGroupedBackground))
 
         let image = try render(view, named: "home-tiles")
         XCTAssertGreaterThan(image.width, 300)
