@@ -58,7 +58,11 @@ final class GradeRendererTests: XCTestCase {
         let looks = PresetCatalog.all.prefix(6).map { ResolvedLook(grade: $0.grade, intensity: 0.8) }
         let applied = expectation(description: "latest look applied")
         for (index, look) in looks.enumerated() {
-            renderer.update(look, applied: index == looks.count - 1 ? { applied.fulfill() } : nil)
+            if index == looks.count - 1 {
+                renderer.update(look) { applied.fulfill() }
+            } else {
+                renderer.update(look)
+            }
         }
         wait(for: [applied], timeout: 10)
         XCTAssertEqual(renderer.look, looks.last)
