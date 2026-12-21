@@ -1,4 +1,6 @@
-# Studio (working name)
+# Lumacue
+
+**Lumacue: Cinematic Camera** on the App Store (bundle ID `com.samsec.studio`).
 
 A private, all-in-one cinematic studio for iPhone, built with SwiftUI: a photo
 camera and a video camera with live cinematic looks, a non-destructive photo
@@ -14,7 +16,7 @@ Payments are not active: every feature is free for everyone (see
 > simulator), but the camera features have **not** been tested on a real
 > iPhone yet. See [Verification status](#verification-status).
 
-The product name is not final. See [Renaming the app](#renaming-the-app).
+To change the name later, see [Renaming the app](#renaming-the-app).
 
 ## Modules
 
@@ -144,7 +146,7 @@ commit cancels the branch's running CI.
 
 The name shown on the home screen, in permission messages and in "… Pro" comes
 from one build setting: **`APP_DISPLAY_NAME`** (Teleprompter target › Build
-Settings, currently `Studio`). The code reads it through `Branding.appName`
+Settings, currently `Lumacue`). The code reads it through `Branding.appName`
 and `Branding.proName`.
 
 The Xcode project, target, module and repository are still called

@@ -14,7 +14,7 @@ team. Only the provisioning profile is new, and profiles have no such limit.
 2. **Provisioning profile.** Profiles › + › Distribution › **App Store Connect**.
    Choose `com.samsec.studio`, then the **existing** distribution certificate
    (the one inside the `.p12` you're reusing; check that the expiry date
-   matches). Name it, e.g. `Studio App Store`, generate and download it.
+   matches). Name it, e.g. `Lumacue App Store`, generate and download it.
 3. **App record.** App Store Connect › Apps › + › New App: iOS, any available
    name (it can change before release), bundle ID `com.samsec.studio`, any SKU
    (e.g. `samsec-studio`).

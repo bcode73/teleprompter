@@ -10,7 +10,7 @@ enum Branding {
         let info = Bundle.main.infoDictionary
         return (info?["CFBundleDisplayName"] as? String)
             ?? (info?["CFBundleName"] as? String)
-            ?? "Studio"
+            ?? "Lumacue"
     }
 
     /// The name of the paid tier, once payments are switched on.
