@@ -391,7 +391,7 @@ final class CameraService: NSObject, @unchecked Sendable {
                         assetWriterOutputFileType: .mov
                     ) else { throw CameraError.recordingSetupFailed }
                     let audioSettings = self.outputHasAudio
-                        ? self.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov) as? [String: Any]
+                        ? self.audioOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov)
                         : nil
                     let radians = rotationAngle * .pi / 180
                     var renderedSize: CGSize?

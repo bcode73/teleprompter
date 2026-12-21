@@ -141,10 +141,10 @@ final class VideoExporter: @unchecked Sendable {
         session.outputURL = request.destinationURL
         session.outputFileType = .mov
         session.timeRange = timeRange
-        lock.lock()
-        exportSession = session
-        let cancelledEarly = isCancelled
-        lock.unlock()
+        let cancelledEarly = lock.withLock {
+            exportSession = session
+            return isCancelled
+        }
         if cancelledEarly { throw ExportError.cancelled }
 
         let monitor = Task.detached {
@@ -265,10 +265,10 @@ final class VideoExporter: @unchecked Sendable {
             }
         }
 
-        lock.lock()
-        self.reader = reader
-        let cancelledEarly = isCancelled
-        lock.unlock()
+        let cancelledEarly = lock.withLock {
+            self.reader = reader
+            return isCancelled
+        }
         if cancelledEarly { throw ExportError.cancelled }
 
         guard writer.startWriting() else { throw ExportError.cannotWrite(writer.error?.localizedDescription) }

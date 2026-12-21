@@ -13,7 +13,7 @@ import TeleprompterCore
 /// carries the mirror transform and holds the text and the reading-line
 /// guide. Text above the reading line is faded so the eye is drawn to the
 /// current line.
-final class PrompterTextView: UIView, UIScrollViewDelegate {
+final class PrompterTextView: UIView, UITextViewDelegate {
 
     // MARK: Subviews
 
@@ -316,9 +316,7 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
         textView.attributedText = attributed
         lineHeight = font.lineHeight * CGFloat(style.lineSpacing)
         appliedStyle = style
-        if textLength > 0 {
-            textView.layoutManager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: 0, length: textLength))
-        }
+        // The new text has no spoken-word dimming.
         highlightedUTF16End = 0
 
         // Lay out the whole text now so positions and the scroll speed are exact.
@@ -542,30 +540,39 @@ final class PrompterTextView: UIView, UIScrollViewDelegate {
         }
         let end = min(tokenIndex.utf16Start(ofWord: spokenWordCount, textLength: textLength), textLength)
         guard end != highlightedUTF16End else { return }
-        let layoutManager = textView.layoutManager
-        let dimmed = settings.textColor.uiColor.withAlphaComponent(0.4)
+        let normal = textColor
         if end > highlightedUTF16End {
-            layoutManager.addTemporaryAttribute(
-                .foregroundColor,
-                value: dimmed,
-                forCharacterRange: NSRange(location: highlightedUTF16End, length: end - highlightedUTF16End)
+            setTextColor(
+                normal.withAlphaComponent(0.4),
+                in: NSRange(location: highlightedUTF16End, length: end - highlightedUTF16End)
             )
         } else {
-            layoutManager.removeTemporaryAttribute(
-                .foregroundColor,
-                forCharacterRange: NSRange(location: end, length: highlightedUTF16End - end)
-            )
+            setTextColor(normal, in: NSRange(location: end, length: highlightedUTF16End - end))
         }
         highlightedUTF16End = end
     }
 
     private func clearSpokenHighlight() {
         guard highlightedUTF16End > 0 else { return }
-        textView.layoutManager.removeTemporaryAttribute(
-            .foregroundColor,
-            forCharacterRange: NSRange(location: 0, length: min(highlightedUTF16End, textLength))
-        )
+        setTextColor(textColor, in: NSRange(location: 0, length: highlightedUTF16End))
         highlightedUTF16End = 0
+    }
+
+    /// The colour the text was laid out with.
+    private var textColor: UIColor {
+        (appliedStyle?.textColor ?? settings.textColor).uiColor
+    }
+
+    /// Recolours already laid-out text. Only the colour changes, so line
+    /// breaks and the scroll position stay exactly as they are. (UIKit has
+    /// no temporary layout attributes, so the text storage is edited.)
+    private func setTextColor(_ color: UIColor, in range: NSRange) {
+        let storage = textView.textStorage
+        let clamped = NSIntersectionRange(range, NSRange(location: 0, length: storage.length))
+        guard clamped.length > 0 else { return }
+        storage.beginEditing()
+        storage.addAttribute(.foregroundColor, value: color, range: clamped)
+        storage.endEditing()
     }
 }
 
