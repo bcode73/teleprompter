@@ -18,7 +18,10 @@ import TeleprompterCore
 final class PhotoCameraService: NSObject, @unchecked Sendable {
 
     /// What the current camera can do, for the controls.
-    struct Capabilities: Sendable, Equatable {
+    struct Capabilities: @unchecked Sendable, Equatable {
+        /// The camera in use (for the rotation coordinator). Only read on
+        /// the main actor after configuration.
+        var device: AVCaptureDevice?
         var position: CameraPositionOption = .back
         var formats: Set<PhotoFormatOption> = [.jpeg]
         var flashModes: Set<FlashOption> = [.off]
@@ -37,7 +40,7 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         }
 
         static func == (lhs: Capabilities, rhs: Capabilities) -> Bool {
-            lhs.position == rhs.position && lhs.formats == rhs.formats && lhs.flashModes == rhs.flashModes
+            lhs.device === rhs.device && lhs.position == rhs.position && lhs.formats == rhs.formats && lhs.flashModes == rhs.flashModes
                 && lhs.supportsCustomWhiteBalance == rhs.supportsCustomWhiteBalance
                 && lhs.supportsFocusPoint == rhs.supportsFocusPoint && lhs.exposureBiasRange == rhs.exposureBiasRange
                 && lhs.displayZoomRange == rhs.displayZoomRange && lhs.zoomPresets == rhs.zoomPresets
@@ -136,10 +139,12 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
     // MARK: - Devices
 
     /// The best camera for a side: on the back, a multi-lens camera (so
-    /// zooming moves between the ultra-wide, wide and telephoto lenses).
-    static func device(for position: CameraPositionOption) -> AVCaptureDevice? {
-        if position == .front {
-            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    /// zooming moves between the ultra-wide, wide and telephoto lenses),
+    /// unless `singleLens` asks for the main lens alone (Bayer RAW is only
+    /// offered by single-lens cameras).
+    static func device(for position: CameraPositionOption, singleLens: Bool = false) -> AVCaptureDevice? {
+        if position == .front || singleLens {
+            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .front ? .front : .back)
         }
         let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
         let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .back)
@@ -174,11 +179,14 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
     // MARK: - Configuration
 
     /// Sets up the session for a camera. Returns what it can do.
-    func configure(position: CameraPositionOption, wantsProRAW: Bool) async throws -> Capabilities {
+    /// - Parameters:
+    ///   - wantsProRAW: Turns on Apple ProRAW where supported.
+    ///   - singleLens: Uses the main lens alone (for Bayer RAW).
+    func configure(position: CameraPositionOption, wantsProRAW: Bool, singleLens: Bool = false) async throws -> Capabilities {
         try await withCheckedThrowingContinuation { continuation in
             sessionQueue.async {
                 do {
-                    continuation.resume(returning: try self.configureOnSessionQueue(position: position, wantsProRAW: wantsProRAW))
+                    continuation.resume(returning: try self.configureOnSessionQueue(position: position, wantsProRAW: wantsProRAW, singleLens: singleLens))
                 } catch {
                     continuation.resume(throwing: error)
                 }
@@ -186,8 +194,8 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         }
     }
 
-    private func configureOnSessionQueue(position: CameraPositionOption, wantsProRAW: Bool) throws -> Capabilities {
-        guard let device = Self.device(for: position) else { throw CameraError.noCamera }
+    private func configureOnSessionQueue(position: CameraPositionOption, wantsProRAW: Bool, singleLens: Bool) throws -> Capabilities {
+        guard let device = Self.device(for: position, singleLens: singleLens) else { throw CameraError.noCamera }
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         // Photos are captured in wide colour (Display P3) where supported.
@@ -263,7 +271,7 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
     }
 
     private func capabilities(for device: AVCaptureDevice, position: CameraPositionOption) -> Capabilities {
-        var caps = Capabilities(position: position)
+        var caps = Capabilities(device: device, position: position)
         caps.formats = [.jpeg]
         if photoOutput.availablePhotoCodecTypes.contains(.hevc) { caps.formats.insert(.heif) }
         if photoOutput.availableRawPhotoPixelFormatTypes.contains(where: { AVCapturePhotoOutput.isBayerRAWPixelFormat($0) }) {

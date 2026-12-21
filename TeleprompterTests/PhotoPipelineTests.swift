@@ -181,6 +181,28 @@ final class PhotoLibraryTests: XCTestCase {
         XCTAssertEqual(reloaded.items.count, 2)
     }
 
+    func testStartingEditsAreMadeFromTheUprightSize() async throws {
+        let library = PhotoLibrary(rootDirectory: directory)
+        await library.load()
+        var sizes: [EditSize] = []
+        let item = try library.addPhoto(
+            data: TestPhotos.jpegData(width: 40, height: 30, orientation: 6),
+            fileExtension: "jpg",
+            origin: .captured,
+            recipe: { size in
+                sizes.append(size)
+                var recipe = PhotoEditRecipe()
+                recipe.setAspect(CameraAspect.wide.cropAspect(portrait: size.height > size.width), source: size)
+                return recipe
+            }
+        )
+        XCTAssertEqual(sizes, [EditSize(width: 30, height: 40)])
+        XCTAssertEqual(item.recipe.aspect, .portrait9x16)
+        XCTAssertTrue(item.isEdited)
+        let output = item.recipe.outputSize(source: EditSize(width: 30, height: 40))
+        XCTAssertEqual(output.width / output.height, 9.0 / 16.0, accuracy: 0.03)
+    }
+
     func testUnsupportedFilesAreRefused() async throws {
         let library = PhotoLibrary(rootDirectory: directory)
         await library.load()

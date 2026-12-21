@@ -146,7 +146,7 @@ public struct DeviceLevel: Equatable, Sendable {
     static let minimumInPlaneGravity = 0.35
 
     /// How far the phone is turned from upright portrait, clockwise as the
-    /// user sees it, in −180...180 (90 is sideways with the top to the left).
+    /// user sees it, in −180...180 (90 is sideways with the top to the right).
     public let rollDegrees: Double
 
     public init?(gravityX x: Double, gravityY y: Double, gravityZ z: Double) {
@@ -167,4 +167,18 @@ public struct DeviceLevel: Equatable, Sendable {
     }
 
     public var isLevel: Bool { abs(tiltDegrees) <= Self.tolerance }
+
+    /// How far to turn a horizontal line on screen (clockwise, in
+    /// −180...180) so it lies along the real horizon.
+    /// - Parameter interfaceRollDegrees: The roll at which the interface is
+    ///   upright: 0 in portrait, 90 in landscape with the top of the phone
+    ///   to the right (home side on the left), −90 the other way, 180
+    ///   upside down.
+    public func horizonAngle(interfaceRollDegrees: Double) -> Double {
+        var angle = -(rollDegrees - interfaceRollDegrees)
+        angle = angle.truncatingRemainder(dividingBy: 360)
+        if angle > 180 { angle -= 360 }
+        if angle <= -180 { angle += 360 }
+        return angle
+    }
 }

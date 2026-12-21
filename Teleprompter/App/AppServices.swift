@@ -8,6 +8,7 @@ import TeleprompterCore
 final class AppServices {
     let preferences: PreferencesStore
     let recordings: RecordingLibrary
+    let photos: PhotoLibrary
     let permissions: PermissionCenter
     let entitlements: EntitlementStore
     let looks: LooksStore
@@ -19,6 +20,7 @@ final class AppServices {
     init() {
         preferences = PreferencesStore()
         recordings = RecordingLibrary()
+        photos = PhotoLibrary()
         permissions = PermissionCenter()
         // The app is free: every current feature is available to everyone.
         // Swap in `StoreKitEntitlementProvider` when premium features ship.

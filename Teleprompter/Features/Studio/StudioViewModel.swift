@@ -377,6 +377,8 @@ final class StudioViewModel {
     /// Re-applies the current look after the saved looks change (a custom
     /// look was edited or deleted).
     func refreshLook() {
+        // The look of a recording in progress never changes.
+        guard !isRecording else { return }
         let validated = access.sanitized(looks.library.validated(look))
         if validated != look {
             look = validated

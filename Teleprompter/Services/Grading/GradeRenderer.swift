@@ -175,6 +175,9 @@ final class GradeRenderer: @unchecked Sendable {
             let sharpen = CIFilter.sharpenLuminance()
             sharpen.inputImage = output
             sharpen.sharpness = Float(grade.sharpness * 0.9)
+            // Core Image's default radius (1.69 px) at 1080p, scaled like the
+            // other textures so a large photo is sharpened as its preview was.
+            sharpen.radius = Float(1.69 * min(max(scale, 1), 3))
             output = sharpen.outputImage?.cropped(to: extent) ?? output
         }
 

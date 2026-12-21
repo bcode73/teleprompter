@@ -3,6 +3,7 @@ import ImageIO
 import Observation
 import TeleprompterCore
 import UIKit
+import UniformTypeIdentifiers
 
 /// The app's local library of photos.
 ///
@@ -99,24 +100,67 @@ final class PhotoLibrary {
     // MARK: Adding
 
     /// Stores a newly captured or imported photo, written once from `data`.
+    /// - Parameter recipe: The starting edits, made from the photo's upright
+    ///   size (for example the crop for the camera's frame shape).
     @discardableResult
-    func addPhoto(data: Data, fileExtension: String, origin: PhotoItem.Origin, recipe: PhotoEditRecipe = PhotoEditRecipe(), createdAt: Date = .now) throws -> PhotoItem {
+    func addPhoto(
+        data: Data,
+        fileExtension: String,
+        origin: PhotoItem.Origin,
+        recipe: (EditSize) -> PhotoEditRecipe = { _ in PhotoEditRecipe() },
+        createdAt: Date = .now
+    ) throws -> PhotoItem {
         let ext = fileExtension.lowercased()
         guard Self.photoExtensions.contains(ext) else { throw LibraryError.unsupportedFile }
         if let free = RecordingLibrary.availableCapacity(), free < Int64(data.count) + 50_000_000 {
             throw LibraryError.notEnoughSpace
         }
-        let destination = uniqueDestination(for: createdAt, fileExtension: ext, prefix: origin == .captured ? "Photo" : "Imported")
+        let destination = uniqueDestination(for: createdAt, fileExtension: ext, prefix: Self.filePrefix(for: origin))
         try data.write(to: destination, options: .atomic)
         guard var item = Self.makeItem(for: destination, origin: origin) else {
             try? FileManager.default.removeItem(at: destination)
             throw LibraryError.unsupportedFile
         }
         item.createdAt = createdAt
-        item.recipe = recipe
+        item.recipe = recipe(EditSize(width: Double(item.pixelWidth), height: Double(item.pixelHeight)))
         items.insert(item, at: 0)
         writeIndex()
         return item
+    }
+
+    /// Moves a picked or imported image file (in a temporary folder) into
+    /// the library, without reading it into memory.
+    @discardableResult
+    func importPhoto(movingFileAt source: URL, createdAt: Date = .now) throws -> PhotoItem {
+        var ext = source.pathExtension.lowercased()
+        if !Self.photoExtensions.contains(ext), let detected = Self.detectedExtension(of: source) {
+            ext = detected
+        }
+        guard Self.photoExtensions.contains(ext) else { throw LibraryError.unsupportedFile }
+        // The file is moved, so it only needs room for the index.
+        if let free = RecordingLibrary.availableCapacity(), free < 50_000_000 {
+            throw LibraryError.notEnoughSpace
+        }
+        let destination = uniqueDestination(for: createdAt, fileExtension: ext, prefix: Self.filePrefix(for: .imported))
+        try FileManager.default.moveItem(at: source, to: destination)
+        guard var item = Self.makeItem(for: destination, origin: .imported) else {
+            try? FileManager.default.removeItem(at: destination)
+            throw LibraryError.unsupportedFile
+        }
+        item.createdAt = createdAt
+        items.insert(item, at: 0)
+        writeIndex()
+        return item
+    }
+
+    /// Renders the photo with its edits at full resolution and adds the
+    /// result as a new photo. The original and its edits are unchanged.
+    @discardableResult
+    func addFinishedCopy(of item: PhotoItem, look: ResolvedLook?) async throws -> PhotoItem {
+        let rendered = try await renderExport(of: item, look: look)
+        defer { try? FileManager.default.removeItem(at: rendered.deletingLastPathComponent()) }
+        let data = try Data(contentsOf: rendered)
+        return try addPhoto(data: data, fileExtension: rendered.pathExtension, origin: .edited)
     }
 
     // MARK: Editing
@@ -147,14 +191,32 @@ final class PhotoLibrary {
 
     // MARK: Rendering
 
-    /// A rendered thumbnail of the photo with its edits.
-    func thumbnail(for item: PhotoItem, look: ResolvedLook?, maxPixelSize: Int = 360) async -> UIImage? {
-        // The resolved look is part of the key: editing a custom look
-        // changes what the same recipe produces.
+    /// A thumbnail already in memory, without rendering one.
+    func cachedThumbnail(for item: PhotoItem, look: ResolvedLook?, maxPixelSize: Int = 360) -> UIImage? {
+        thumbnailCache.object(forKey: thumbnailKey(for: item, look: look, maxPixelSize: maxPixelSize))
+    }
+
+    /// The resolved look is part of the key: editing a custom look changes
+    /// what the same recipe produces.
+    private func thumbnailKey(for item: PhotoItem, look: ResolvedLook?, maxPixelSize: Int) -> NSString {
         var hasher = Hasher()
         hasher.combine(item.recipe)
         hasher.combine(look)
-        let key = "\(item.id.uuidString)-\(hasher.finalize())-\(maxPixelSize)" as NSString
+        return "\(item.id.uuidString)-\(hasher.finalize())-\(maxPixelSize)" as NSString
+    }
+
+    /// A screen-sized rendering of the photo with its edits (not cached).
+    func displayImage(for item: PhotoItem, look: ResolvedLook?, maxPixelSize: Int) async -> UIImage? {
+        let url = url(for: item)
+        let recipe = item.recipe
+        return await Task.detached(priority: .userInitiated) {
+            PhotoRenderer.thumbnail(for: url, recipe: recipe, look: look, maxPixelSize: maxPixelSize)
+        }.value
+    }
+
+    /// A rendered thumbnail of the photo with its edits.
+    func thumbnail(for item: PhotoItem, look: ResolvedLook?, maxPixelSize: Int = 360) async -> UIImage? {
+        let key = thumbnailKey(for: item, look: look, maxPixelSize: maxPixelSize)
         if let cached = thumbnailCache.object(forKey: key) { return cached }
         let url = url(for: item)
         let recipe = item.recipe
@@ -192,6 +254,25 @@ final class PhotoLibrary {
     }
 
     // MARK: Private
+
+    nonisolated static func filePrefix(for origin: PhotoItem.Origin) -> String {
+        switch origin {
+        case .captured: return "Photo"
+        case .imported: return "Imported"
+        case .edited: return "Edited"
+        }
+    }
+
+    /// The file extension for an image file's actual format.
+    nonisolated static func detectedExtension(of url: URL) -> String? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let identifier = CGImageSourceGetType(source) as String?,
+              let type = UTType(identifier) else { return nil }
+        // Of the RAW formats only DNG is supported.
+        if type.identifier == "com.adobe.raw-image" { return "dng" }
+        if type.conforms(to: .rawImage) { return nil }
+        return type.preferredFilenameExtension?.lowercased()
+    }
 
     nonisolated static func makeItem(for url: URL, origin: PhotoItem.Origin) -> PhotoItem? {
         guard let size = PhotoRenderer.uprightPixelSize(at: url) else { return nil }

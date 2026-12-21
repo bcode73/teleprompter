@@ -11,12 +11,14 @@ struct TeleprompterApp: App {
             RootView(storageWarning: services.storageWarning)
                 .environment(services.preferences)
                 .environment(services.recordings)
+                .environment(services.photos)
                 .environment(services.permissions)
                 .environment(services.entitlements)
                 .environment(services.looks)
                 .preferredColorScheme(services.preferences.colorScheme)
                 .task {
                     await services.recordings.load()
+                    await services.photos.load()
                     await services.entitlements.refresh()
                 }
         }

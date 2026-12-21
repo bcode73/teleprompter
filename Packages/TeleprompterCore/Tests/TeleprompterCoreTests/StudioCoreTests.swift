@@ -676,4 +676,23 @@ final class PhotoSettingsTests: XCTestCase {
 
         XCTAssertNil(DeviceLevel(gravityX: 0.1, gravityY: -0.1, gravityZ: -0.99), "lying flat")
     }
+
+    func testHorizonAngleFollowsTheInterface() throws {
+        let angle = 5.0 * .pi / 180
+        // Turned 5° clockwise from portrait: the horizon leans the other way.
+        let tilted = try XCTUnwrap(DeviceLevel(gravityX: sin(angle), gravityY: -cos(angle), gravityZ: 0))
+        XCTAssertEqual(tilted.horizonAngle(interfaceRollDegrees: 0), -5, accuracy: 1e-9)
+
+        // Sideways (top to the right, 95°): with a portrait-only interface
+        // the horizon runs up the screen; a rotated interface shows it flat.
+        let sideways = try XCTUnwrap(DeviceLevel(gravityX: cos(angle), gravityY: sin(angle), gravityZ: 0))
+        XCTAssertEqual(sideways.horizonAngle(interfaceRollDegrees: 0), -95, accuracy: 1e-9)
+        XCTAssertEqual(sideways.horizonAngle(interfaceRollDegrees: 90), -5, accuracy: 1e-9)
+
+        // Upside down, interface upright: wraps into −180...180.
+        let upsideDown = try XCTUnwrap(DeviceLevel(gravityX: -sin(angle), gravityY: cos(angle), gravityZ: 0))
+        XCTAssertEqual(upsideDown.rollDegrees, -175, accuracy: 1e-9)
+        XCTAssertEqual(upsideDown.horizonAngle(interfaceRollDegrees: -90), 85, accuracy: 1e-9)
+        XCTAssertEqual(upsideDown.horizonAngle(interfaceRollDegrees: 180), -5, accuracy: 1e-9)
+    }
 }

@@ -10,6 +10,8 @@ struct PhotoItem: Codable, Identifiable, Hashable, Sendable {
         case captured
         /// Brought in from Photos or the Files app.
         case imported
+        /// A finished copy saved from the editor ("Save as New Photo").
+        case edited
     }
 
     var id: UUID
