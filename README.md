@@ -72,7 +72,8 @@ The app opens on **Studio**, with the main tools one tap away:
   gamma, saturation, vibrance, temperature, tint, colour balance (shadows, midtones,
   highlights), fade, vignette, grain and sharpness
 - Save, duplicate, rename and delete your own looks; import `.cube` LUTs one by one, many
-  at once, or a whole folder (every `.cube` file in it and its subfolders, up to 120 LUTs)
+  at once, or whole folders (pick one or several; every `.cube` file in them and their
+  subfolders is imported, up to 120 LUTs)
 - Grade from Gallery (Studio tab): pick up to 30 photos from Photos, try any look, saved
   look or LUT on them live, apply it to all at once and save the results back to Photos.
   The photos are copied in; the originals in Photos never change

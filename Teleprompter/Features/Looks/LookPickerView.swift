@@ -151,7 +151,8 @@ struct LookPickerView: View {
         .fileImporter(
             isPresented: $showsLUTImporter,
             allowedContentTypes: lutImportsFolder ? [.folder] : [LUTStore.cubeType, .data],
-            allowsMultipleSelection: !lutImportsFolder
+            // Several files, or several folders (each scanned with its subfolders).
+            allowsMultipleSelection: true
         ) { result in
             switch result {
             case .success(let urls):
@@ -435,7 +436,7 @@ struct LookPickerView: View {
             Button {
                 startLUTImport(folder: true)
             } label: {
-                Label("Choose Folder", systemImage: "folder")
+                Label("Choose Folders", systemImage: "folder")
             }
         } label: {
             VStack(spacing: 3) {
@@ -461,7 +462,7 @@ struct LookPickerView: View {
         }
         .buttonStyle(.plain)
         .disabled(!library.canImportMoreLUTs || lutImportProgress != nil)
-        .accessibilityLabel("Import LUT files or a folder of LUTs")
+        .accessibilityLabel("Import LUT files or folders of LUTs")
 
         ForEach(library.importedLUTs) { lutCell($0) }
     }
