@@ -275,7 +275,7 @@ final class VideoEditorModel {
     /// Brightness and contrast are adjustments on top of the look.
     func setBrightness(_ value: Double) {
         var updated = look
-        updated.adjustments.exposure = value
+        updated.adjustments.brightness = value
         setLook(updated)
     }
 
@@ -306,6 +306,7 @@ final class VideoEditorModel {
         guard isLoaded, !exportState.isExporting, hasChanges else { return }
         pause()
         let resolved = resolvedLook
+        if resolved != nil { looks.noteUsed(access.sanitized(look)) }
         let method = ExportPlanning.method(hasLook: resolved != nil)
         let estimate = ExportPlanning.estimatedBytes(
             sourceFileSize: item.fileSize,

@@ -24,12 +24,19 @@ enum GradingContext {
     /// Rec. 709 for video files; sRGB for the screen and thumbnails.
     static let videoColorSpace = CGColorSpace(name: CGColorSpace.itur_709) ?? CGColorSpaceCreateDeviceRGB()
     static let displayColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    /// Photos are captured and saved in Display P3, so their looks are
+    /// applied in P3 to keep the wide colour gamut.
+    static let photoColorSpace = CGColorSpace(name: CGColorSpace.displayP3) ?? displayColorSpace
 }
 
-/// Applies a `ResolvedLook` to images: the colour LUT, then texture
-/// (glow, sharpness, vignette, grain), then the intensity blend with the
-/// original. Used for the live preview, the recorded file, the editor and
-/// exports, so they all look the same.
+/// Applies a `ResolvedLook` to images: the colour table (an imported LUT,
+/// if any, then the grade), then texture (glow, sharpness, vignette, grain),
+/// then the intensity blend with the original. The one engine for photos
+/// and videos: the live previews, recorded files, captured photos, both
+/// editors and every export use it, so they all look the same.
+///
+/// The colour table is applied in `colorSpace`: sRGB for video, Display P3
+/// for photos. Preview and export of the same medium use the same space.
 ///
 /// Thread-safe: the look can change on the main thread while frames are
 /// rendered on a capture or export queue.
@@ -44,8 +51,10 @@ final class GradeRenderer: @unchecked Sendable {
     private var state = State()
     private let buildQueue = DispatchQueue(label: "Teleprompter.grade.build", qos: .userInitiated)
     private var requestGeneration = 0
+    let colorSpace: CGColorSpace
 
-    init(look: ResolvedLook? = nil) {
+    init(look: ResolvedLook? = nil, colorSpace: CGColorSpace = GradingContext.displayColorSpace) {
+        self.colorSpace = colorSpace
         setLook(look)
     }
 
@@ -80,9 +89,9 @@ final class GradeRenderer: @unchecked Sendable {
 
         // Building the LUT takes a few milliseconds: do it outside the lock.
         var cubeData = current.cubeData
-        if let look, look.grade.hasColorTransform {
-            if current.look?.grade != look.grade || cubeData == nil {
-                let values = ColorCube.data(for: look.grade)
+        if let look, look.hasColorTransform {
+            if current.look?.grade != look.grade || current.look?.lut != look.lut || cubeData == nil {
+                let values = ColorCube.data(for: look.grade, lut: look.lut?.lut)
                 cubeData = values.withUnsafeBufferPointer { Data(buffer: $0) }
             }
         } else {
@@ -109,16 +118,23 @@ final class GradeRenderer: @unchecked Sendable {
         let current = state
         lock.unlock()
         guard let look = current.look else { return image }
-        return Self.render(image, grade: look.grade, intensity: look.intensity, cubeData: current.cubeData, grainSeed: grainSeed)
+        return Self.render(image, grade: look.grade, intensity: look.intensity, cubeData: current.cubeData, colorSpace: colorSpace, grainSeed: grainSeed)
     }
 
-    /// Stateless rendering, for thumbnails of many presets. A smaller colour
-    /// table is accurate enough at thumbnail size and much quicker to build.
-    static func render(_ image: CIImage, look: ResolvedLook, cubeDimension: Int = ColorCube.defaultDimension) -> CIImage {
-        let data: Data? = look.grade.hasColorTransform
-            ? ColorCube.data(for: look.grade, dimension: cubeDimension).withUnsafeBufferPointer { Data(buffer: $0) }
+    /// Stateless rendering, for thumbnails of many presets and one-off
+    /// photo renders. A smaller colour table is accurate enough at thumbnail
+    /// size and much quicker to build.
+    static func render(
+        _ image: CIImage,
+        look: ResolvedLook,
+        cubeDimension: Int = ColorCube.defaultDimension,
+        colorSpace: CGColorSpace = GradingContext.displayColorSpace,
+        grainSeed: UInt32 = 7
+    ) -> CIImage {
+        let data: Data? = look.hasColorTransform
+            ? ColorCube.data(for: look.grade, lut: look.lut?.lut, dimension: cubeDimension).withUnsafeBufferPointer { Data(buffer: $0) }
             : nil
-        return render(image, grade: look.grade, intensity: look.intensity, cubeData: data, cubeDimension: cubeDimension, grainSeed: 7)
+        return render(image, grade: look.grade, intensity: look.intensity, cubeData: data, cubeDimension: cubeDimension, colorSpace: colorSpace, grainSeed: grainSeed)
     }
 
     private static func render(
@@ -127,6 +143,7 @@ final class GradeRenderer: @unchecked Sendable {
         intensity: Double,
         cubeData: Data?,
         cubeDimension: Int = ColorCube.defaultDimension,
+        colorSpace: CGColorSpace,
         grainSeed: UInt32
     ) -> CIImage {
         let extent = image.extent
@@ -142,7 +159,7 @@ final class GradeRenderer: @unchecked Sendable {
             cube.inputImage = output
             cube.cubeDimension = Float(cubeDimension)
             cube.cubeData = cubeData
-            cube.colorSpace = GradingContext.displayColorSpace
+            cube.colorSpace = colorSpace
             output = cube.outputImage ?? output
         }
 

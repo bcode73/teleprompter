@@ -9,6 +9,8 @@ public enum GradeMath {
 
     // Rec. 709 luma weights.
     static let lumaWeights = RGBVector(0.2126, 0.7152, 0.0722)
+    /// How far brightness ±1 moves every tone.
+    static let brightnessScale = 0.2
 
     public static func luma(_ c: RGBVector) -> Double {
         c.r * lumaWeights.r + c.g * lumaWeights.g + c.b * lumaWeights.b
@@ -51,6 +53,12 @@ public enum GradeMath {
         if grade.gamma != 1 {
             let power = 1 / grade.gamma
             c = RGBVector(pow(c.r, power), pow(c.g, power), pow(c.b, power))
+        }
+
+        // 4b. Brightness: a uniform lift or drop of the displayed tones.
+        if grade.brightness != 0 {
+            let offset = brightnessScale * grade.brightness
+            c = RGBVector(c.r + offset, c.g + offset, c.b + offset).clamped(to: 0...1)
         }
 
         // 5. Saturation, vibrance or black and white.
@@ -148,8 +156,9 @@ public enum GradeMath {
 public enum ColorCube {
     public static let defaultDimension = 33
 
-    /// RGBA float data, red changing fastest, then green, then blue.
-    public static func data(for grade: ColorGrade, dimension: Int = defaultDimension) -> [Float] {
+    /// RGBA float data, red changing fastest, then green, then blue. An
+    /// imported LUT, if any, is applied first and the grade on its output.
+    public static func data(for grade: ColorGrade, lut: CubeLUT? = nil, dimension: Int = defaultDimension) -> [Float] {
         let size = max(2, dimension)
         var values = [Float](repeating: 1, count: size * size * size * 4)
         let scale = 1 / Double(size - 1)
@@ -157,7 +166,8 @@ public enum ColorCube {
         for blue in 0..<size {
             for green in 0..<size {
                 for red in 0..<size {
-                    let input = RGBVector(Double(red) * scale, Double(green) * scale, Double(blue) * scale)
+                    var input = RGBVector(Double(red) * scale, Double(green) * scale, Double(blue) * scale)
+                    if let lut { input = lut.sample(input) }
                     let output = GradeMath.apply(grade, to: input)
                     values[index] = Float(output.r)
                     values[index + 1] = Float(output.g)

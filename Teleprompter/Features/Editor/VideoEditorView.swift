@@ -216,7 +216,7 @@ struct VideoEditorView: View {
             AdjustmentSlider(
                 title: "Brightness",
                 systemImage: "sun.max",
-                value: Binding(get: { model.look.adjustments.exposure }, set: { model.setBrightness($0) })
+                value: Binding(get: { model.look.adjustments.brightness }, set: { model.setBrightness($0) })
             )
             AdjustmentSlider(
                 title: "Contrast",

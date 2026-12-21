@@ -203,18 +203,44 @@ final class ColorCubeTests: XCTestCase {
 final class PresetCatalogTests: XCTestCase {
 
     func testCollectionsMatchTheSpecification() {
+        XCTAssertEqual(PresetCollection.allCases, [.cinematic, .industrial, .film, .portrait, .lifestyle, .social])
         XCTAssertEqual(PresetCatalog.presets(in: .cinematic).map(\.name), [
-            "Cinematic Teal & Orange", "Hollywood Warm", "Moody Shadows", "Golden Hour", "Soft Film",
-            "Vintage 35mm", "Noir Black & White", "Natural Skin", "Clean Studio", "Cinematic Cool",
+            "Hollywood", "Teal & Orange", "Golden Hour", "Cinematic Warm", "Cinematic Cool",
+            "Moody Shadows", "Soft Film", "Blockbuster", "Dark Cinema", "Cinema Noir",
         ])
         XCTAssertEqual(PresetCatalog.presets(in: .industrial).map(\.name), [
-            "Industrial Grit", "Steel Blue", "Concrete", "Desaturated Documentary",
-            "Dark Factory", "Cold Corporate", "Cyberpunk Neon", "Urban Night",
+            "Industrial Grit", "Steel Blue", "Concrete", "Dark Factory", "Urban Industrial",
+            "Desaturated Documentary", "Cold Corporate", "Cyberpunk Neon",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .film).map(\.name), [
+            "Vintage 35mm", "Analog Film", "Retro Kodak Inspired", "Soft Vintage", "Classic Black & White", "Matte Film",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .portrait).map(\.name), [
+            "Editorial", "Luxury Portrait", "Natural Skin", "Beauty Studio", "Fashion Magazine",
+            "Clean Commercial", "Soft Glamour", "Professional Headshot",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .lifestyle).map(\.name), [
+            "Tropical", "Sunset", "Urban Night", "Street Photography", "Travel", "Vibrant Lifestyle",
         ])
         XCTAssertEqual(PresetCatalog.presets(in: .social).map(\.name), [
             "TikTok Pop", "Instagram Warm", "YouTube Creator", "Bright Lifestyle", "Natural Vlog", "High Contrast",
         ])
-        XCTAssertEqual(PresetCatalog.all.count, 24)
+        XCTAssertEqual(PresetCatalog.all.count, 44)
+        XCTAssertEqual(Set(PresetCatalog.all.map(\.name)).count, 44, "names must be unique")
+    }
+
+    /// Looks saved before the library grew keep working: their IDs still
+    /// resolve, now under the names the new collections use.
+    func testEarlierPresetIDsStillResolve() {
+        let renamed = [
+            "cinematic.tealOrange": "Teal & Orange", "cinematic.hollywoodWarm": "Hollywood",
+            "cinematic.noir": "Cinema Noir", "cinematic.cleanStudio": "Clean Commercial",
+            "cinematic.vintage35": "Vintage 35mm", "cinematic.naturalSkin": "Natural Skin",
+            "industrial.urbanNight": "Urban Night",
+        ]
+        for (id, name) in renamed {
+            XCTAssertEqual(PresetCatalog.preset(withID: id)?.name, name, id)
+        }
     }
 
     func testIdentifiersAreUniqueAndResolvable() {
@@ -226,7 +252,7 @@ final class PresetCatalogTests: XCTestCase {
     }
 
     func testExactlyThreeFreePresets() {
-        XCTAssertEqual(PresetCatalog.freePresets.map(\.name).sorted(), ["Clean Studio", "Natural Skin", "Natural Vlog"])
+        XCTAssertEqual(PresetCatalog.freePresets.map(\.name).sorted(), ["Clean Commercial", "Natural Skin", "Natural Vlog"])
     }
 
     func testEveryPresetChangesTheImage() {
@@ -298,9 +324,50 @@ final class PresetCatalogTests: XCTestCase {
         XCTAssertLessThan(GradeMath.luma(GradeMath.apply(grade("cinematic.moodyShadows"), to: grey)), 0.45)
         XCTAssertLessThan(GradeMath.luma(GradeMath.apply(grade("industrial.darkFactory"), to: grey)), 0.45)
 
-        // Vintage and Soft Film lift the blacks.
-        for id in ["cinematic.vintage35", "cinematic.softFilm"] {
-            XCTAssertGreaterThan(GradeMath.apply(grade(id), to: RGBVector(0, 0, 0)).r, 0.03, id)
+        // Vintage, Soft Film, Analog, Soft Vintage and Matte Film lift the blacks.
+        for id in ["cinematic.vintage35", "cinematic.softFilm", "film.analog", "film.softVintage", "film.matte"] {
+            XCTAssertGreaterThan(GradeMath.luma(GradeMath.apply(grade(id), to: RGBVector(0, 0, 0))), 0.025, id)
+        }
+
+        // Classic Black & White is monochrome, and softer than Cinema Noir.
+        let classic = GradeMath.apply(grade("film.classicBW"), to: RGBVector(0.9, 0.3, 0.2))
+        XCTAssertEqual(classic.r, classic.g, accuracy: 1e-9)
+        XCTAssertEqual(classic.g, classic.b, accuracy: 1e-9)
+        let darkGrey = RGBVector(0.2, 0.2, 0.2)
+        XCTAssertGreaterThan(GradeMath.apply(grade("film.classicBW"), to: darkGrey).r,
+                             GradeMath.apply(grade("cinematic.noir"), to: darkGrey).r)
+
+        // Blockbuster pushes contrast and the teal/orange split further than Teal & Orange.
+        let blockbusterShadow = GradeMath.apply(grade("cinematic.blockbuster"), to: RGBVector(0.15, 0.15, 0.15))
+        XCTAssertGreaterThan(blockbusterShadow.b - blockbusterShadow.r, shadow.b - shadow.r)
+
+        // Warm looks, cool looks, dark looks and bright looks.
+        for id in ["cinematic.warm", "film.retroKodak", "lifestyle.sunset", "portrait.softGlamour"] {
+            let out = GradeMath.apply(grade(id), to: grey)
+            XCTAssertGreaterThan(out.r, out.b, id)
+        }
+        for id in ["cinematic.darkCinema", "portrait.fashion"] {
+            let out = GradeMath.apply(grade(id), to: grey)
+            XCTAssertGreaterThanOrEqual(out.b, out.r, id)
+        }
+        XCTAssertLessThan(GradeMath.luma(GradeMath.apply(grade("cinematic.darkCinema"), to: grey)), 0.42)
+        for id in ["portrait.beautyStudio", "lifestyle.vibrant"] {
+            XCTAssertGreaterThan(GradeMath.luma(GradeMath.apply(grade(id), to: grey)), 0.52, id)
+        }
+
+        // Sunset and Soft Glamour lean magenta; Tropical and Urban Industrial lean green.
+        for id in ["lifestyle.sunset", "portrait.softGlamour"] {
+            let out = GradeMath.apply(grade(id), to: grey)
+            XCTAssertGreaterThan((out.r + out.b) / 2, out.g, id)
+        }
+        let foliage = RGBVector(0.25, 0.45, 0.2)
+        let tropical = GradeMath.apply(grade("lifestyle.tropical"), to: foliage)
+        XCTAssertGreaterThan(tropical.g - tropical.r, foliage.g - foliage.r)
+
+        // Street Photography and Editorial are more muted than the original.
+        for id in ["lifestyle.street", "portrait.editorial", "industrial.urbanIndustrial"] {
+            let out = GradeMath.apply(grade(id), to: red)
+            XCTAssertLessThan(out.r - out.g, red.r - red.g, id)
         }
     }
 }
@@ -399,7 +466,7 @@ final class FeatureAccessTests: XCTestCase {
     func testProTierInFreemium() {
         let access = FeatureAccess(purchasedTier: .premium, mode: .freemium)
         XCTAssertFalse(access.showsProBadges)
-        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).count, 24)
+        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).count, PresetCatalog.all.count)
     }
 
     func testSanitizingRemovesLockedParts() {

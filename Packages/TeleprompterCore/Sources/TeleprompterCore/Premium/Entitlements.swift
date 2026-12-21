@@ -10,29 +10,47 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
     case cinematicPresets
     /// The Industrial preset collection.
     case industrialPresets
+    /// The Film preset collection.
+    case filmPresets
+    /// The Portrait preset collection.
+    case portraitPresets
+    /// The Lifestyle preset collection.
+    case lifestylePresets
     /// The Social Media preset collection.
     case socialPresets
     /// Saving custom preset combinations.
     case customPresets
+    /// Importing `.cube` LUT files.
+    case lutImport
     /// Fine adjustments (exposure, contrast, temperature, grain…) on top of a preset.
     case advancedLookControls
     /// 4K and 24/60 fps recording.
     case advancedRecording
+    /// RAW and Apple ProRAW photo capture.
+    case rawCapture
     /// Voice Follow scrolling.
     case voiceFollow
     /// Brightness/contrast and fine adjustments in the video editor.
     case advancedEditing
+    /// Light, colour and finish adjustments and straightening in the photo editor.
+    case advancedPhotoEditing
 
     public var title: String {
         switch self {
         case .cinematicPresets: return "Cinematic Collection"
         case .industrialPresets: return "Industrial Collection"
+        case .filmPresets: return "Film Collection"
+        case .portraitPresets: return "Portrait Collection"
+        case .lifestylePresets: return "Lifestyle Collection"
         case .socialPresets: return "Social Media Collection"
         case .customPresets: return "Custom Presets"
+        case .lutImport: return "LUT Import"
         case .advancedLookControls: return "Advanced Look Controls"
         case .advancedRecording: return "4K & High Frame Rates"
+        case .rawCapture: return "RAW & ProRAW Capture"
         case .voiceFollow: return "Voice Follow"
-        case .advancedEditing: return "Advanced Editing"
+        case .advancedEditing: return "Advanced Video Editing"
+        case .advancedPhotoEditing: return "Advanced Photo Editing"
         }
     }
 
@@ -40,6 +58,9 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
         switch collection {
         case .cinematic: return .cinematicPresets
         case .industrial: return .industrialPresets
+        case .film: return .filmPresets
+        case .portrait: return .portraitPresets
+        case .lifestyle: return .lifestylePresets
         case .social: return .socialPresets
         }
     }
@@ -126,7 +147,8 @@ public struct FeatureAccess: Equatable, Sendable {
 
     /// The selection with anything the user can't access removed: a locked
     /// preset falls back to the original, adjustments are dropped without
-    /// Advanced Look Controls, custom presets need Custom Presets.
+    /// Advanced Look Controls, custom presets need Custom Presets and
+    /// imported LUTs need LUT Import.
     public func sanitized(_ selection: LookSelection) -> LookSelection {
         var result = selection
         switch selection.source {
@@ -138,6 +160,10 @@ public struct FeatureAccess: Equatable, Sendable {
             }
         case .custom:
             if !isAvailable(.customPresets) {
+                result.source = .original
+            }
+        case .lut:
+            if !isAvailable(.lutImport) {
                 result.source = .original
             }
         }

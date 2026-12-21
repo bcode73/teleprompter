@@ -570,6 +570,7 @@ final class StudioViewModel {
         recordingAngle = angle
         elapsed = 0
         recordingState = .recording
+        looks.noteUsed(access.sanitized(look))
         startClock()
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         prompter.play()

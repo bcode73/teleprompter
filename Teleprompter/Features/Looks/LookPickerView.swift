@@ -3,42 +3,51 @@ import TeleprompterCore
 
 /// Groups shown as tabs above the thumbnails.
 enum LookCategory: Hashable, Identifiable {
+    case recent
     case favorites
     case custom
     case collection(PresetCollection)
+    case luts
 
     var id: String {
         switch self {
+        case .recent: return "recent"
         case .favorites: return "favorites"
         case .custom: return "custom"
         case .collection(let collection): return collection.rawValue
+        case .luts: return "luts"
         }
     }
 
     var title: String {
         switch self {
+        case .recent: return "Recent"
         case .favorites: return "Favourites"
         case .custom: return "My Looks"
         case .collection(let collection): return collection.title
+        case .luts: return "LUTs"
         }
     }
 
     var systemImage: String? {
         switch self {
+        case .recent: return "clock"
         case .favorites: return "star.fill"
         case .custom: return "person.crop.square"
         case .collection: return nil
+        case .luts: return "cube"
         }
     }
 }
 
 /// Choose and fine-tune a colour look: collections of preset thumbnails
 /// rendered on the user's own picture, an intensity slider, before/after
-/// comparison, favourites and saved custom looks.
+/// comparison, recently used looks, favourites, saved custom looks and
+/// imported LUTs.
 ///
-/// Used over the camera in the recording studio and in the video editor.
-/// The picker only reports changes through `onChange`; the owner applies
-/// them (and decides what may change, e.g. not while recording).
+/// Used by the photo and video cameras and both editors. The picker only
+/// reports changes through `onChange`; the owner applies them (and decides
+/// what may change, e.g. not while recording).
 struct LookPickerView: View {
     let selection: LookSelection
     let onChange: (LookSelection) -> Void
@@ -48,6 +57,10 @@ struct LookPickerView: View {
     var isComparing: Bool?
     var onCompareChange: ((Bool) -> Void)?
     var onDone: (() -> Void)?
+    /// Where looks are applied: sRGB for video, Display P3 for photos.
+    var colorSpace: CGColorSpace = GradingContext.displayColorSpace
+    /// Called when an adjustment slider is released (for undo grouping).
+    var onAdjustmentEditingEnded: (() -> Void)?
 
     @Environment(LooksStore.self) private var looks
     @Environment(EntitlementStore.self) private var entitlements
@@ -61,6 +74,10 @@ struct LookPickerView: View {
     @State private var renameTarget: CustomPreset?
     @State private var renameText = ""
     @State private var deleteTarget: CustomPreset?
+    @State private var lutRenameTarget: ImportedLUT?
+    @State private var lutDeleteTarget: ImportedLUT?
+    @State private var showsLUTImporter = false
+    @State private var importError: String?
     @State private var lockedFeature: PremiumFeature?
 
     private var access: FeatureAccess { entitlements.access }
@@ -84,7 +101,7 @@ struct LookPickerView: View {
             await refreshThumbnails()
         }
         .sheet(isPresented: $showsAdjustments) {
-            LookAdjustmentsView(selection: selection, onChange: onChange)
+            LookAdjustmentsView(selection: selection, onChange: onChange, onEditingEnded: onAdjustmentEditingEnded)
                 .presentationDetents([.medium, .large])
                 .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
@@ -110,7 +127,32 @@ struct LookPickerView: View {
         ) {
             Button("Delete Look", role: .destructive) { deleteCustomLook() }
         } message: {
-            Text("Videos already recorded with it don't change.")
+            Text("Photos and videos already made with it don't change.")
+        }
+        .alert("Rename LUT", isPresented: Binding(get: { lutRenameTarget != nil }, set: { if !$0 { lutRenameTarget = nil } })) {
+            TextField("Name", text: $renameText)
+            Button("Rename") {
+                if let lutRenameTarget { looks.renameLUT(lutRenameTarget, to: renameText) }
+                lutRenameTarget = nil
+            }
+            Button("Cancel", role: .cancel) { lutRenameTarget = nil }
+        }
+        .confirmationDialog(
+            "Delete \(lutDeleteTarget?.name ?? "LUT")?",
+            isPresented: Binding(get: { lutDeleteTarget != nil }, set: { if !$0 { lutDeleteTarget = nil } }),
+            titleVisibility: .visible
+        ) {
+            Button("Delete LUT", role: .destructive) { deleteLUT() }
+        } message: {
+            Text("Looks saved with this LUT keep their other settings. Photos and videos already made don't change.")
+        }
+        .fileImporter(isPresented: $showsLUTImporter, allowedContentTypes: [LUTStore.cubeType, .data]) { result in
+            importLUT(result)
+        }
+        .alert("Couldn't Import LUT", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
+            Button("OK", role: .cancel) { importError = nil }
+        } message: {
+            Text(importError ?? "")
         }
         .proLockedAlert($lockedFeature)
     }
@@ -163,9 +205,11 @@ struct LookPickerView: View {
 
     private var categories: [LookCategory] {
         var result: [LookCategory] = []
+        if !library.recentLooks.isEmpty { result.append(.recent) }
         if !library.favoriteIDs.isEmpty { result.append(.favorites) }
         if !library.customPresets.isEmpty || access.isAvailable(.customPresets) { result.append(.custom) }
         result += PresetCollection.allCases.map { .collection($0) }
+        if !library.importedLUTs.isEmpty || access.isAvailable(.lutImport) || access.showsProBadges { result.append(.luts) }
         return result
     }
 
@@ -177,6 +221,8 @@ struct LookPickerView: View {
             return PresetCatalog.preset(withID: id).map { .collection($0.collection) } ?? .collection(.cinematic)
         case .custom:
             return .custom
+        case .lut:
+            return .luts
         }
     }
 
@@ -192,9 +238,7 @@ struct LookPickerView: View {
                                 Image(systemName: symbol).font(.caption2)
                             }
                             Text(item.title)
-                            if case .collection(let collection) = item,
-                               access.showsProBadges,
-                               !access.isAvailable(PremiumFeature.collectionFeature(for: collection)) {
+                            if access.showsProBadges, let feature = lockFeature(for: item), !access.isAvailable(feature) {
                                 ProBadge()
                             }
                         }
@@ -228,12 +272,16 @@ struct LookPickerView: View {
                     .id("original")
 
                     switch category {
+                    case .recent:
+                        ForEach(library.recentLooks, id: \.self) { recentCell($0) }
                     case .favorites:
                         ForEach(library.favoritePresets) { presetCell($0) }
                     case .custom:
                         customCells
                     case .collection(let collection):
                         ForEach(PresetCatalog.presets(in: collection)) { presetCell($0) }
+                    case .luts:
+                        lutCells
                     }
                 }
                 .padding(.horizontal, Theme.Spacing.m)
@@ -250,6 +298,29 @@ struct LookPickerView: View {
         case .original: return nil
         case .preset(let id): return id
         case .custom(let id): return id.uuidString
+        case .lut(let id): return "lut-" + id.uuidString
+        }
+    }
+
+    private func lockFeature(for category: LookCategory) -> PremiumFeature? {
+        switch category {
+        case .collection(let collection): return PremiumFeature.collectionFeature(for: collection)
+        case .luts: return .lutImport
+        case .recent, .favorites, .custom: return nil
+        }
+    }
+
+    @ViewBuilder
+    private func recentCell(_ source: LookSelection.Source) -> some View {
+        switch source {
+        case .original:
+            EmptyView()
+        case .preset(let id):
+            if let preset = PresetCatalog.preset(withID: id) { presetCell(preset) }
+        case .custom(let id):
+            if let preset = library.customPreset(withID: id) { customCell(preset) }
+        case .lut(let id):
+            if let lut = library.importedLUT(withID: id) { lutCell(lut) }
         }
     }
 
@@ -280,6 +351,12 @@ struct LookPickerView: View {
                     Label("Add to Favourites", systemImage: "star")
                 }
             }
+            Button {
+                duplicate(preset)
+            } label: {
+                Label("Duplicate as My Look", systemImage: "plus.square.on.square")
+            }
+            .disabled(!library.canSaveMoreCustomPresets)
         }
         .accessibilityHint(preset.summary)
         .id(preset.id)
@@ -298,37 +375,108 @@ struct LookPickerView: View {
             }
             .frame(width: 170, height: 96, alignment: .leading)
         } else {
-            ForEach(library.customPresets) { preset in
-                let isLocked = !access.isAvailable(.customPresets)
-                LookThumbnailCell(
-                    title: preset.name,
-                    image: thumbnails.images[.custom(preset.id)],
-                    isSelected: selection.source == .custom(preset.id),
-                    isFavorite: false,
-                    isLocked: isLocked && access.showsProBadges
-                ) {
-                    if isLocked {
-                        lockedFeature = .customPresets
-                    } else if selection.source != .custom(preset.id) {
-                        onChange(LookSelection(source: .custom(preset.id), intensity: preset.intensity))
-                    }
-                }
-                .contextMenu {
-                    Button {
-                        renameText = preset.name
-                        renameTarget = preset
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    Button(role: .destructive) {
-                        deleteTarget = preset
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
-                .id(preset.id.uuidString)
+            ForEach(library.customPresets) { customCell($0) }
+        }
+    }
+
+    private func customCell(_ preset: CustomPreset) -> some View {
+        let isLocked = !access.isAvailable(.customPresets)
+            || (preset.lutID != nil && !access.isAvailable(.lutImport))
+        return LookThumbnailCell(
+            title: preset.name,
+            image: thumbnails.images[.custom(preset.id)],
+            isSelected: selection.source == .custom(preset.id),
+            isFavorite: false,
+            isLocked: isLocked && access.showsProBadges
+        ) {
+            if isLocked {
+                lockedFeature = access.isAvailable(.customPresets) ? .lutImport : .customPresets
+            } else if selection.source != .custom(preset.id) {
+                onChange(LookSelection(source: .custom(preset.id), intensity: preset.intensity))
             }
         }
+        .contextMenu {
+            Button {
+                renameText = preset.name
+                renameTarget = preset
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button {
+                if let copy = looks.duplicate(preset) { select(copy) }
+            } label: {
+                Label("Duplicate", systemImage: "plus.square.on.square")
+            }
+            .disabled(!library.canSaveMoreCustomPresets)
+            Button(role: .destructive) {
+                deleteTarget = preset
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .id(preset.id.uuidString)
+    }
+
+    @ViewBuilder
+    private var lutCells: some View {
+        Button {
+            if access.isAvailable(.lutImport) {
+                showsLUTImporter = true
+            } else {
+                lockedFeature = .lutImport
+            }
+        } label: {
+            VStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    .frame(width: 64, height: 84)
+                    .overlay {
+                        Image(systemName: "plus")
+                            .font(.title3.weight(.semibold))
+                    }
+                Text("Import .cube")
+                    .font(.caption2.weight(.medium))
+                    .frame(width: 72, height: 26, alignment: .top)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(!library.canImportMoreLUTs)
+        .accessibilityLabel("Import LUT file")
+
+        ForEach(library.importedLUTs) { lutCell($0) }
+    }
+
+    private func lutCell(_ lut: ImportedLUT) -> some View {
+        let isLocked = !access.isAvailable(.lutImport)
+        return LookThumbnailCell(
+            title: lut.name,
+            image: thumbnails.images[.lut(lut.id)],
+            isSelected: selection.source == .lut(lut.id),
+            isFavorite: false,
+            isLocked: isLocked && access.showsProBadges
+        ) {
+            if isLocked {
+                lockedFeature = .lutImport
+            } else if selection.source != .lut(lut.id) {
+                onChange(LookSelection(source: .lut(lut.id), intensity: 1))
+            }
+        }
+        .contextMenu {
+            Button {
+                renameText = lut.name
+                lutRenameTarget = lut
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button(role: .destructive) {
+                lutDeleteTarget = lut
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+        }
+        .accessibilityHint("Imported LUT")
+        .id("lut-" + lut.id.uuidString)
     }
 
     private var intensityRow: some View {
@@ -372,20 +520,42 @@ struct LookPickerView: View {
                 }
             }
 
-            Button {
-                if access.isAvailable(.customPresets) {
-                    savePromptName = suggestedName
-                    showsSavePrompt = true
-                } else {
-                    lockedFeature = .customPresets
-                }
-            } label: {
-                HStack(spacing: 4) {
+            if case .custom(let id) = selection.source,
+               !selection.adjustments.isZero || selection.intensity != library.customPreset(withID: id)?.intensity,
+               access.isAvailable(.customPresets) {
+                Menu {
+                    Button {
+                        onChange(looks.updateCustomPreset(from: selection))
+                        Task { await refreshThumbnails() }
+                    } label: {
+                        Label("Update “\(looks.title(for: selection))”", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    Button {
+                        savePromptName = suggestedName
+                        showsSavePrompt = true
+                    } label: {
+                        Label("Save as New Look", systemImage: "plus.square.on.square")
+                    }
+                    .disabled(!library.canSaveMoreCustomPresets)
+                } label: {
                     Label("Save Look", systemImage: "square.and.arrow.down")
-                    if access.showsProBadges && !access.isAvailable(.customPresets) { ProBadge() }
                 }
+            } else {
+                Button {
+                    if access.isAvailable(.customPresets) {
+                        savePromptName = suggestedName
+                        showsSavePrompt = true
+                    } else {
+                        lockedFeature = .customPresets
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Label("Save Look", systemImage: "square.and.arrow.down")
+                        if access.showsProBadges && !access.isAvailable(.customPresets) { ProBadge() }
+                    }
+                }
+                .disabled(!hasLook || !library.canSaveMoreCustomPresets)
             }
-            .disabled(!hasLook || !library.canSaveMoreCustomPresets)
 
             Spacer(minLength: 0)
 
@@ -424,8 +594,47 @@ struct LookPickerView: View {
 
     private func saveCustomLook() {
         guard let preset = looks.saveCustomPreset(named: savePromptName, from: selection) else { return }
+        select(preset)
+    }
+
+    private func duplicate(_ preset: LookPreset) {
+        guard access.isAvailable(.customPresets) else {
+            lockedFeature = .customPresets
+            return
+        }
+        if let copy = looks.duplicate(preset) { select(copy) }
+    }
+
+    /// Selects a newly created custom look and shows it in My Looks.
+    private func select(_ preset: CustomPreset) {
         onChange(LookSelection(source: .custom(preset.id), intensity: preset.intensity))
         withAnimation(.snappy) { category = .custom }
+        Task { await refreshThumbnails() }
+    }
+
+    private func importLUT(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            do {
+                let lut = try looks.importLUT(from: url)
+                onChange(LookSelection(source: .lut(lut.id), intensity: 1))
+                withAnimation(.snappy) { category = .luts }
+                Task { await refreshThumbnails() }
+            } catch {
+                importError = error.localizedDescription
+            }
+        case .failure(let error):
+            importError = error.localizedDescription
+        }
+    }
+
+    private func deleteLUT() {
+        guard let lut = lutDeleteTarget else { return }
+        lutDeleteTarget = nil
+        if selection.source == .lut(lut.id) {
+            onChange(.original)
+        }
+        looks.deleteLUT(lut)
         Task { await refreshThumbnails() }
     }
 
@@ -440,7 +649,7 @@ struct LookPickerView: View {
 
     private func refreshThumbnails() async {
         let source = await thumbnailSource()
-        await thumbnails.generate(from: source, customPresets: library.customPresets)
+        await thumbnails.generate(from: source, looks: looks, colorSpace: colorSpace)
     }
 }
 

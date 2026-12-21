@@ -4,12 +4,22 @@ import Observation
 import UIKit
 import TeleprompterCore
 
-/// Identifies a thumbnail: the original image, a built-in preset or a
-/// custom preset.
+/// Identifies a thumbnail: the original image, a built-in preset, a
+/// custom preset or an imported LUT.
 enum LookThumbnailKey: Hashable, Sendable {
     case original
     case preset(String)
     case custom(UUID)
+    case lut(UUID)
+
+    init(_ source: LookSelection.Source) {
+        switch source {
+        case .original: self = .original
+        case .preset(let id): self = .preset(id)
+        case .custom(let id): self = .custom(id)
+        case .lut(let id): self = .lut(id)
+        }
+    }
 }
 
 /// Small previews of every look, rendered from one frame of what the
@@ -25,25 +35,29 @@ final class LookThumbnailStore {
     @ObservationIgnored private var generation = 0
 
     /// Renders all thumbnails in the background; the latest call wins.
-    func generate(from source: CGImage?, customPresets: [CustomPreset]) async {
+    /// - Parameter colorSpace: Where looks are applied (sRGB for video,
+    ///   Display P3 for photos), matching the preview.
+    func generate(from source: CGImage?, looks: LooksStore, colorSpace: CGColorSpace = GradingContext.displayColorSpace) async {
         generation += 1
         let current = generation
         var jobs: [(LookThumbnailKey, ResolvedLook?)] = [(.original, nil)]
         jobs += PresetCatalog.all.map { (.preset($0.id), ResolvedLook(grade: $0.grade, intensity: 1)) }
-        jobs += customPresets.map { preset in
-            let look: ResolvedLook? = preset.grade.isNeutral ? nil : ResolvedLook(grade: preset.grade, intensity: preset.intensity)
-            return (.custom(preset.id), look)
+        jobs += looks.library.customPresets.map { preset in
+            (.custom(preset.id), looks.resolve(LookSelection(source: .custom(preset.id), intensity: preset.intensity)))
+        }
+        jobs += looks.library.importedLUTs.map { lut in
+            (.lut(lut.id), looks.resolve(LookSelection(source: .lut(lut.id))))
         }
         let sendableJobs = jobs
         let rendered = await Task.detached(priority: .userInitiated) {
-            Self.render(jobs: sendableJobs, source: source)
+            Self.render(jobs: sendableJobs, source: source, colorSpace: colorSpace)
         }.value
         guard current == generation else { return }
         usesSampleScene = source == nil
         images = rendered.mapValues { UIImage(cgImage: $0) }
     }
 
-    nonisolated private static func render(jobs: [(LookThumbnailKey, ResolvedLook?)], source: CGImage?) -> [LookThumbnailKey: CGImage] {
+    nonisolated private static func render(jobs: [(LookThumbnailKey, ResolvedLook?)], source: CGImage?, colorSpace: CGColorSpace) -> [LookThumbnailKey: CGImage] {
         let base = source.map { CIImage(cgImage: $0) } ?? LookSampleScene.image(size: CGSize(width: 240, height: 320))
         let extent = base.extent
         var output: [LookThumbnailKey: CGImage] = [:]
@@ -51,7 +65,7 @@ final class LookThumbnailStore {
             autoreleasepool {
                 // A 17-point colour table is plenty at thumbnail size and
                 // several times quicker to build than the full one.
-                let image = look.map { GradeRenderer.render(base, look: $0, cubeDimension: 17) } ?? base
+                let image = look.map { GradeRenderer.render(base, look: $0, cubeDimension: 17, colorSpace: colorSpace) } ?? base
                 output[key] = GradingContext.context.createCGImage(
                     image,
                     from: extent,

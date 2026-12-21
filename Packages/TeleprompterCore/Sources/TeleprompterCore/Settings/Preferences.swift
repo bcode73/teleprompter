@@ -265,6 +265,7 @@ public struct RecordingSettings: Codable, Equatable, Sendable {
 public struct AppPreferences: Codable, Equatable, Sendable {
     public var teleprompter = TeleprompterSettings()
     public var recording = RecordingSettings()
+    public var photo = PhotoSettings()
     public var appearance: AppearancePreference = .system
     /// The colour look applied when recording.
     public var look = LookSelection()
@@ -276,6 +277,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         let d = AppPreferences()
         teleprompter = c.decode(.teleprompter, default: d.teleprompter)
         recording = c.decode(.recording, default: d.recording)
+        photo = c.decode(.photo, default: d.photo)
         appearance = c.decode(.appearance, default: d.appearance)
         look = c.decode(.look, default: d.look)
     }
