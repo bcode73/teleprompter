@@ -44,7 +44,8 @@ team. Only the provisioning profile is new, and profiles have no such limit.
 ## Making a build
 
 - Push a tag that starts with `testflight-` (each tag only once):
-  `git tag testflight-1 && git push origin testflight-1`, or
+  `git tag testflight-1 && git push origin testflight-1`,
+- push a commit whose message contains `[testflight]`, or
 - once the workflow is on the default branch: Actions › TestFlight › Run
   workflow (optionally with a build number and version).
 

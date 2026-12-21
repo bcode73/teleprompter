@@ -3,7 +3,8 @@ name: TestFlight
 # Builds a signed Release archive and uploads it to App Store Connect, where it
 # appears in TestFlight after Apple's processing. Runs only when started:
 #  - Actions › TestFlight › Run workflow (once this file is on the default branch), or
-#  - by pushing a tag that starts with "testflight-", e.g. `git tag testflight-3 && git push origin testflight-3`.
+#  - by pushing a tag that starts with "testflight-", e.g. `git tag testflight-3 && git push origin testflight-3`, or
+#  - by pushing a commit whose message contains "[testflight]" (other pushes skip this workflow).
 #
 # Signing reuses an existing Apple Distribution certificate (.p12) with an
 # App Store provisioning profile for the app's bundle identifier. It never
@@ -28,6 +29,7 @@ on:
         required: false
   push:
     tags: ["testflight-*"]
+    branches: ["**"]
 
 concurrency:
   group: testflight
@@ -39,6 +41,10 @@ env:
 jobs:
   upload:
     name: Archive & upload to TestFlight
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.ref, 'refs/tags/testflight-') ||
+      contains(github.event.head_commit.message, '[testflight]')
     runs-on: macos-15
     timeout-minutes: 60
     env:
