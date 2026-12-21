@@ -421,7 +421,9 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
                 }
                 let id = settings.uniqueID
                 let delegate = PhotoCaptureDelegate(wantsRAW: settings.rawPhotoPixelFormatType != 0) { [weak self] result in
-                    self?.sessionQueue.async { self?.inProgress[id] = nil }
+                    if let service = self {
+                        service.sessionQueue.async { service.inProgress[id] = nil }
+                    }
                     switch result {
                     case .success(let data): continuation.resume(returning: CapturedPhoto(data: data, fileExtension: fileExtension))
                     case .failure(let error): continuation.resume(throwing: error)

@@ -584,3 +584,5 @@ final class PhotoCameraModel {
         }
     }
 }
+
+extension PhotoCameraModel: Identifiable {}

@@ -48,7 +48,9 @@ struct RecordingStudioView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { revealControls() }
 
-                prompter(height: prompterHeight, in: proxy)
+                if model.showsPrompter {
+                    prompter(height: prompterHeight, in: proxy)
+                }
 
                 if showsCamera {
                     cameraStateOverlay
@@ -186,6 +188,7 @@ struct RecordingStudioView: View {
     }
 
     private func visiblePrompterHeight(in size: CGSize, isLandscape: Bool) -> CGFloat {
+        guard model.showsPrompter else { return 0 }
         guard showsCamera else { return size.height }
         let fraction = isLandscape ? min(1, settings.prompterHeightFraction + 0.25) : settings.prompterHeightFraction
         return (size.height * fraction).rounded()
@@ -345,18 +348,24 @@ struct RecordingStudioView: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: Theme.Spacing.m) {
                 leadingButtons
-                transportButtons
+                if model.showsPrompter {
+                    transportButtons
+                }
                 mainButton
-                speedOrVoiceStatus
+                if model.showsPrompter {
+                    speedOrVoiceStatus
+                }
                 trailingButtons
             }
             .fixedSize(horizontal: true, vertical: false)
 
             VStack(spacing: Theme.Spacing.m) {
-                HStack(spacing: Theme.Spacing.s) {
-                    transportButtons
-                    Spacer(minLength: Theme.Spacing.xs)
-                    speedOrVoiceStatus
+                if model.showsPrompter {
+                    HStack(spacing: Theme.Spacing.s) {
+                        transportButtons
+                        Spacer(minLength: Theme.Spacing.xs)
+                        speedOrVoiceStatus
+                    }
                 }
                 HStack {
                     leadingButtons
@@ -452,7 +461,7 @@ struct RecordingStudioView: View {
                 Image(systemName: "slider.horizontal.3")
             }
             .buttonStyle(GlassCircleButtonStyle(diameter: 46))
-            .accessibilityLabel("Prompter settings")
+            .accessibilityLabel(model.showsPrompter ? "Prompter settings" : "Recording settings")
         }
     }
 

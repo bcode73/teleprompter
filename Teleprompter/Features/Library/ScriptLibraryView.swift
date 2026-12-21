@@ -35,7 +35,7 @@ struct ScriptLibraryView: View {
 
     var body: some View {
         ScriptListContent(searchText: searchText, sortOrder: sortOrder, path: $path)
-            .navigationTitle("Scripts")
+            .navigationTitle("Prompter")
             .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search titles and text")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -49,17 +49,31 @@ struct ScriptLibraryView: View {
                         Label("Sort", systemImage: "arrow.up.arrow.down")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    // The system paste button reads the clipboard only when
+                    // tapped, so it never shows the "Allow Paste" prompt.
+                    PasteButton(payloadType: String.self) { strings in
+                        let text = strings.joined(separator: "\n")
+                        Task { @MainActor in createScript(content: text) }
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel("New Script from Clipboard")
+
                     Button {
-                        let script = Script()
-                        modelContext.insert(script)
-                        try? modelContext.save()
-                        path.append(.editor(script))
+                        createScript(content: "")
                     } label: {
                         Label("New Script", systemImage: "square.and.pencil")
                     }
                 }
             }
+    }
+
+    private func createScript(content: String) {
+        let script = Script(title: Script.suggestedTitle(for: content) ?? "", content: content)
+        modelContext.insert(script)
+        try? modelContext.save()
+        path.append(.editor(script))
     }
 }
 

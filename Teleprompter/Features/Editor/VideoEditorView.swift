@@ -363,11 +363,11 @@ private struct ExportFinishedCard: View {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 44))
                     .foregroundStyle(.green)
-                Text(replacedOriginal ? "Original Replaced" : "Saved to Videos")
+                Text(replacedOriginal ? "Original Replaced" : "Saved to Library")
                     .font(.headline)
                 Text(replacedOriginal
                      ? "The recording now contains your edits."
-                     : "The edited video was added to Videos. The original is unchanged.")
+                     : "The edited video was added to your Library. The original is unchanged.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)

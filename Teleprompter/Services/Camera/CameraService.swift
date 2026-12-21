@@ -480,7 +480,8 @@ final class CameraService: NSObject, @unchecked Sendable {
             return "The camera isn't available while multiple apps are on screen."
         case .videoDeviceNotAvailableDueToSystemPressure:
             return "The camera paused because the iPhone is too warm."
-        @unknown default:
+        default:
+            // Includes reasons added in newer iOS versions.
             return "The camera was interrupted."
         }
     }

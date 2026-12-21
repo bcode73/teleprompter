@@ -72,6 +72,8 @@ final class StudioViewModel {
 
     let mode: SessionMode
     let scriptTitle: String
+    /// False for plain video recording, without a script on screen.
+    let showsPrompter: Bool
     let prompter: PrompterController
     let voice: VoiceFollowController
     /// Nil in Prompter Only mode.
@@ -150,19 +152,23 @@ final class StudioViewModel {
         library: RecordingLibrary,
         permissions: PermissionCenter,
         entitlements: EntitlementStore,
-        looks: LooksStore
+        looks: LooksStore,
+        showsPrompter: Bool = true
     ) {
         let settings = preferences.teleprompter
+        let prompterShown = showsPrompter || mode == .prompterOnly
         self.mode = mode
         self.scriptTitle = scriptTitle
+        self.showsPrompter = prompterShown
         self.preferences = preferences
         self.library = library
         self.permissions = permissions
         self.entitlements = entitlements
         self.looks = looks
         let access = entitlements.access
-        // Voice Follow may not be included in the user's plan.
-        let scrollMode = access.isAvailable(scrollMode: settings.scrollMode) ? settings.scrollMode : .automatic
+        // Voice Follow may not be included in the user's plan, and isn't
+        // used without a script.
+        let scrollMode = access.isAvailable(scrollMode: settings.scrollMode) && prompterShown ? settings.scrollMode : .automatic
         let prompter = PrompterController(text: text, mode: scrollMode, wordsPerMinute: settings.wordsPerMinute)
         self.prompter = prompter
         self.voice = VoiceFollowController(text: text, tokenIndex: prompter.tokenIndex)
@@ -623,7 +629,7 @@ final class StudioViewModel {
             pixelWidth: isPortrait ? height : width,
             pixelHeight: isPortrait ? width : height,
             frameRate: format?.frameRate ?? 0,
-            scriptTitle: scriptTitle
+            scriptTitle: showsPrompter && !scriptTitle.isEmpty ? scriptTitle : nil
         )
         let item: RecordingItem
         do {
@@ -636,15 +642,15 @@ final class StudioViewModel {
         lastRecording = item
 
         guard preferences.recording.saveToPhotosAutomatically else {
-            showNotice(.success, "Saved to Videos", recordingID: item.id)
+            showNotice(.success, "Saved to Library", recordingID: item.id)
             return
         }
         do {
             try await library.saveToPhotos(item)
             lastRecording = library.item(withID: item.id) ?? item
-            showNotice(.success, "Saved to Photos and Videos", recordingID: item.id)
+            showNotice(.success, "Saved to Library and Photos", recordingID: item.id)
         } catch {
-            showNotice(.warning, "Saved to Videos, but not to Photos: \(error.localizedDescription)", recordingID: item.id)
+            showNotice(.warning, "Saved to Library, but not to Photos: \(error.localizedDescription)", recordingID: item.id)
         }
     }
 

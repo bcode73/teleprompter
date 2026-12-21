@@ -5,12 +5,12 @@ import TeleprompterCore
 struct SettingsView: View {
     @Environment(PreferencesStore.self) private var preferences
     @Environment(RecordingLibrary.self) private var library
+    @Environment(PhotoLibrary.self) private var photos
     @Environment(PermissionCenter.self) private var permissions
     @Environment(EntitlementStore.self) private var entitlements
 
     @State private var supportedFormats: [VideoResolution: [FrameRateOption]] = [:]
     @State private var speechLocales: [Locale] = []
-    @State private var confirmsDeleteAll = false
     @State private var freeSpace: Int64?
     @State private var lockedFeature: PremiumFeature?
 
@@ -112,24 +112,23 @@ struct SettingsView: View {
             }
 
             Section {
-                LabeledContent("Videos", value: "\(library.items.count)")
-                LabeledContent("Space Used", value: DurationFormatting.fileSize(library.totalSize))
+                NavigationLink {
+                    StorageView(showsDoneButton: false)
+                } label: {
+                    LabeledContent("Photos & Videos", value: DurationFormatting.fileSize(photos.totalSize + library.totalSize))
+                }
                 if let freeSpace {
-                    LabeledContent("Available on iPhone", value: DurationFormatting.fileSize(freeSpace))
+                    LabeledContent("Available on This Device", value: DurationFormatting.fileSize(freeSpace))
                 }
-                Button("Delete All Videos", role: .destructive) {
-                    confirmsDeleteAll = true
-                }
-                .disabled(library.items.isEmpty)
             } header: {
                 Text("Storage")
             } footer: {
-                Text("Videos saved to Photos stay in your photo library if you delete them here.")
+                Text("Photos and videos saved to Photos stay in your photo library if you delete them here.")
             }
 
             Section {
-                Label("Everything stays on this iPhone", systemImage: "lock.shield.fill")
-                Text("Scripts and videos are stored only on your device. There's no account, no tracking and no analytics, and nothing is uploaded. Voice Follow uses on-device speech recognition.")
+                Label("Everything stays on this device", systemImage: "lock.shield.fill")
+                Text("Scripts, photos, videos and looks are stored only on your device. There's no account, no tracking and no analytics, and nothing is uploaded. Voice Follow uses on-device speech recognition.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } header: {
@@ -166,14 +165,6 @@ struct SettingsView: View {
         }
         .task(id: preferences.recording.camera) {
             supportedFormats = CameraService.supportedOptions(for: preferences.recording.camera)
-        }
-        .confirmationDialog("Delete all videos?", isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
-            Button("Delete \(library.items.count) Videos", role: .destructive) {
-                library.deleteAll()
-                freeSpace = RecordingLibrary.availableCapacity()
-            }
-        } message: {
-            Text("This removes every video from the app. Copies saved to Photos aren't affected. This can't be undone.")
         }
         .proLockedAlert($lockedFeature)
     }

@@ -2,9 +2,9 @@ import SwiftUI
 import SwiftData
 
 enum AppTab: Hashable {
-    case home
-    case scripts
-    case videos
+    case studio
+    case library
+    case prompter
     case settings
 }
 
@@ -18,31 +18,32 @@ struct RootView: View {
     let storageWarning: String?
 
     @Environment(\.modelContext) private var modelContext
-    @State private var selectedTab: AppTab = .home
-    @State private var homePath: [ScriptRoute] = []
-    @State private var scriptsPath: [ScriptRoute] = []
+    @State private var selectedTab: AppTab = .studio
+    @State private var studioPath = NavigationPath()
+    @State private var prompterPath: [ScriptRoute] = []
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            NavigationStack(path: $homePath) {
-                HomeView(storageWarning: storageWarning, path: $homePath, selectedTab: $selectedTab)
+            NavigationStack(path: $studioPath) {
+                StudioHomeView(storageWarning: storageWarning, path: $studioPath, selectedTab: $selectedTab)
                     .scriptDestinations()
+                    .mediaDestinations()
             }
-            .tabItem { Label("Home", systemImage: "house.fill") }
-            .tag(AppTab.home)
-
-            NavigationStack(path: $scriptsPath) {
-                ScriptLibraryView(path: $scriptsPath)
-                    .scriptDestinations()
-            }
-            .tabItem { Label("Scripts", systemImage: "doc.text.fill") }
-            .tag(AppTab.scripts)
+            .tabItem { Label("Studio", systemImage: "camera.aperture") }
+            .tag(AppTab.studio)
 
             NavigationStack {
-                VideoLibraryView()
+                MediaLibraryView()
             }
-            .tabItem { Label("Videos", systemImage: "play.rectangle.fill") }
-            .tag(AppTab.videos)
+            .tabItem { Label("Library", systemImage: "photo.stack") }
+            .tag(AppTab.library)
+
+            NavigationStack(path: $prompterPath) {
+                ScriptLibraryView(path: $prompterPath)
+                    .scriptDestinations()
+            }
+            .tabItem { Label("Prompter", systemImage: "text.viewfinder") }
+            .tag(AppTab.prompter)
 
             NavigationStack {
                 SettingsView()
@@ -50,6 +51,7 @@ struct RootView: View {
             .tabItem { Label("Settings", systemImage: "gearshape.fill") }
             .tag(AppTab.settings)
         }
+        .sensoryFeedback(.selection, trigger: selectedTab)
         .task {
             SampleContent.removeEmptyScripts(in: modelContext)
             SampleContent.seedIfNeeded(in: modelContext)

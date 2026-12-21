@@ -14,51 +14,8 @@ struct StudioSettingsSheet: View {
         @Bindable var preferences = preferences
         NavigationStack {
             Form {
-                Section {
-                    Picker("Scrolling", selection: Binding(
-                        get: { model.scrollMode },
-                        set: { mode in
-                            guard model.access.isAvailable(scrollMode: mode) else {
-                                lockedFeature = .voiceFollow
-                                return
-                            }
-                            Task { await model.setScrollMode(mode) }
-                        }
-                    )) {
-                        ForEach(ScrollMode.allCases, id: \.self) { mode in
-                            Text(model.scrollModeTitle(mode)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-
-                    if model.scrollMode == .automatic {
-                        LabeledSlider(
-                            title: "Speed",
-                            value: Binding(
-                                get: { model.prompter.wordsPerMinute },
-                                set: { model.setWordsPerMinute($0) }
-                            ),
-                            range: TeleprompterSettings.wordsPerMinuteRange,
-                            step: 5,
-                            format: { "\(Int($0)) words/min" }
-                        )
-                    } else {
-                        LabeledContent("Status") {
-                            Text(model.voice.status.title)
-                                .foregroundStyle(model.voice.status.isUnavailable ? Color.orange : Color.secondary)
-                        }
-                        if let reason = model.voice.status.unavailableReason {
-                            Text(reason)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                } header: {
-                    Text("Scrolling")
-                } footer: {
-                    Text(model.scrollMode == .voice
-                         ? "Voice Follow listens on this iPhone and moves the text as you speak. Nothing is sent anywhere."
-                         : "Drag the text at any time to move through the script.")
+                if model.showsPrompter {
+                    scrollingSection
                 }
 
                 if model.mode == .recordVideo {
@@ -78,18 +35,20 @@ struct StudioSettingsSheet: View {
                     }
                 }
 
-                PrompterStyleControls(
-                    settings: $preferences.teleprompter,
-                    showsCameraOptions: model.mode == .recordVideo
-                )
+                if model.showsPrompter {
+                    PrompterStyleControls(
+                        settings: $preferences.teleprompter,
+                        showsCameraOptions: model.mode == .recordVideo
+                    )
 
-                Section {
-                    Button("Reset Text Style", role: .destructive) {
-                        preferences.resetTeleprompterStyle()
+                    Section {
+                        Button("Reset Text Style", role: .destructive) {
+                            preferences.resetTeleprompterStyle()
+                        }
                     }
                 }
             }
-            .navigationTitle("Prompter")
+            .navigationTitle(model.showsPrompter ? "Prompter" : "Recording")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -101,5 +60,54 @@ struct StudioSettingsSheet: View {
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .presentationContentInteraction(.scrolls)
+    }
+
+    private var scrollingSection: some View {
+        Section {
+            Picker("Scrolling", selection: Binding(
+                get: { model.scrollMode },
+                set: { mode in
+                    guard model.access.isAvailable(scrollMode: mode) else {
+                        lockedFeature = .voiceFollow
+                        return
+                    }
+                    Task { await model.setScrollMode(mode) }
+                }
+            )) {
+                ForEach(ScrollMode.allCases, id: \.self) { mode in
+                    Text(model.scrollModeTitle(mode)).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if model.scrollMode == .automatic {
+                LabeledSlider(
+                    title: "Speed",
+                    value: Binding(
+                        get: { model.prompter.wordsPerMinute },
+                        set: { model.setWordsPerMinute($0) }
+                    ),
+                    range: TeleprompterSettings.wordsPerMinuteRange,
+                    step: 5,
+                    format: { "\(Int($0)) words/min" }
+                )
+            } else {
+                LabeledContent("Status") {
+                    Text(model.voice.status.title)
+                        .foregroundStyle(model.voice.status.isUnavailable ? Color.orange : Color.secondary)
+                }
+                if let reason = model.voice.status.unavailableReason {
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("Scrolling")
+        } footer: {
+            Text(model.scrollMode == .voice
+                 ? "Voice Follow listens on this iPhone and moves the text as you speak. Nothing is sent anywhere."
+                 : "Drag the text at any time to move through the script.")
+        }
     }
 }
