@@ -15,16 +15,16 @@ final class ArtworkRenderingTests: XCTestCase {
             CaptureTile(
                 title: "Photo",
                 subtitle: "Cinematic looks, live",
-                scene: .night,
+                image: "TilePhoto",
                 height: 170,
                 readoutLeading: "ƒ1.8  1/125  ISO 200",
                 readoutTrailing: "4:3  HEIF",
                 showsRec: false
             ) {}
             HStack(spacing: 12) {
-                CaptureTile(title: "Video", subtitle: "Record with a look", scene: .goldenHour, height: 150,
+                CaptureTile(title: "Video", subtitle: "Record with a look", image: "TileVideo", height: 150,
                             readoutLeading: "REC", readoutTrailing: "4K  24", showsRec: true) {}
-                CaptureTile(title: "Prompter", subtitle: "Read on camera", scene: .stage, height: 150,
+                CaptureTile(title: "Prompter", subtitle: "Read on camera", image: "TilePrompter", height: 150,
                             readoutLeading: "140 WPM", readoutTrailing: "", showsRec: false) {}
             }
             HStack(spacing: 8) {

@@ -97,7 +97,7 @@ struct StudioHomeView: View {
             CaptureTile(
                 title: "Photo",
                 subtitle: "Cinematic looks, live",
-                scene: .night,
+                image: "TilePhoto",
                 height: 170,
                 readoutLeading: "ƒ1.8  1/125  ISO 200",
                 readoutTrailing: "4:3  HEIF",
@@ -109,7 +109,7 @@ struct StudioHomeView: View {
                 CaptureTile(
                     title: "Video",
                     subtitle: "Record with a look",
-                    scene: .goldenHour,
+                    image: "TileVideo",
                     height: 150,
                     readoutLeading: "REC",
                     readoutTrailing: "4K  24",
@@ -120,7 +120,7 @@ struct StudioHomeView: View {
                 CaptureTile(
                     title: "Prompter",
                     subtitle: "Read on camera",
-                    scene: .stage,
+                    image: "TilePrompter",
                     height: 150,
                     readoutLeading: "140 WPM",
                     readoutTrailing: "",
@@ -326,12 +326,13 @@ enum StudioRoute: Hashable {
     case looks
 }
 
-/// A large, tappable entry to one of the cameras or the prompter, drawn
-/// like a frame seen through a cinema camera.
+/// A large, tappable entry to one of the cameras or the prompter: a photo
+/// with a light viewfinder readout. The photos are from Unsplash, see
+/// docs/IMAGE_CREDITS.md.
 struct CaptureTile: View {
     let title: String
     let subtitle: String
-    let scene: CinematicScene
+    let image: String
     let height: CGFloat
     let readoutLeading: String
     let readoutTrailing: String
@@ -350,8 +351,13 @@ struct CaptureTile: View {
             action()
         } label: {
             ZStack(alignment: .bottomLeading) {
-                CinematicBackdrop(scene: scene)
-                LetterboxBars(height: 8)
+                Color.black
+                Image(image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .accessibilityHidden(true)
                 ViewfinderCorners(inset: 16, length: 12)
                     .opacity(0.8)
                 // Readout along the top.
