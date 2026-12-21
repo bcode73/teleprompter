@@ -21,6 +21,20 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
     case lifestylePresets
     /// The Social Media preset collection.
     case socialPresets
+    /// The Blockbuster collection: genre grades.
+    case blockbusterPresets
+    /// The Film Stocks collection.
+    case filmStockPresets
+    /// The Night & Neon collection.
+    case nightPresets
+    /// The Black & White collection.
+    case blackAndWhitePresets
+    /// The Travel collection.
+    case travelPresets
+    /// The Wedding collection.
+    case weddingPresets
+    /// The Food & Product collection.
+    case foodPresets
     /// Saving custom preset combinations.
     case customPresets
     /// Importing `.cube` LUT files.
@@ -51,6 +65,13 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .portraitPresets: return "Portrait Collection"
         case .lifestylePresets: return "Lifestyle Collection"
         case .socialPresets: return "Social Media Collection"
+        case .blockbusterPresets: return "Blockbuster Collection"
+        case .filmStockPresets: return "Film Stocks Collection"
+        case .nightPresets: return "Night & Neon Collection"
+        case .blackAndWhitePresets: return "Black & White Collection"
+        case .travelPresets: return "Travel Collection"
+        case .weddingPresets: return "Wedding Collection"
+        case .foodPresets: return "Food & Product Collection"
         case .customPresets: return "Custom Presets"
         case .lutImport: return "LUT Import"
         case .advancedLookControls: return "Advanced Look Controls"
@@ -70,6 +91,13 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .portrait: return .portraitPresets
         case .lifestyle: return .lifestylePresets
         case .social: return .socialPresets
+        case .blockbuster: return .blockbusterPresets
+        case .filmStocks: return .filmStockPresets
+        case .night: return .nightPresets
+        case .blackAndWhite: return .blackAndWhitePresets
+        case .travel: return .travelPresets
+        case .wedding: return .weddingPresets
+        case .food: return .foodPresets
         }
     }
 }
@@ -79,13 +107,18 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
 /// off (`MonetizationMode.allFeaturesFree`).
 public enum ProPlan {
     /// Features that need Pro once payments are switched on: the full
-    /// Cinematic library, the Industrial collection, advanced grading and
+    /// Cinematic library, the Industrial, Blockbuster, Film Stocks and
+    /// Night & Neon collections, advanced grading and
     /// editing, custom presets, LUT import, Voice Follow and advanced
-    /// recording. Everything else, including the Film, Portrait, Lifestyle
-    /// and Social Media collections, stays free.
+    /// recording. Everything else, including the Film, Portrait, Lifestyle,
+    /// Social Media, Black & White, Travel, Wedding and Food & Product
+    /// collections, stays free.
     public static let proFeatures: Set<PremiumFeature> = [
         .cinematicPresets,
         .industrialPresets,
+        .blockbusterPresets,
+        .filmStockPresets,
+        .nightPresets,
         .customPresets,
         .lutImport,
         .advancedLookControls,
@@ -128,9 +161,9 @@ public struct ProBenefit: Identifiable, Equatable, Sendable {
         ProBenefit(
             id: "looks",
             title: "Every Cinematic Look",
-            detail: "The full Cinematic and Industrial collections for photos and video.",
+            detail: "The full Cinematic, Industrial, Blockbuster, Film Stocks and Night & Neon collections for photos and video.",
             systemImage: "camera.filters",
-            features: [.cinematicPresets, .industrialPresets]
+            features: [.cinematicPresets, .industrialPresets, .blockbusterPresets, .filmStockPresets, .nightPresets]
         ),
         ProBenefit(
             id: "grading",

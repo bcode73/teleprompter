@@ -332,7 +332,8 @@ final class StudioLookLibraryTests: XCTestCase {
     func testProPlanFollowsThePlannedPremiumFeatures() {
         let free = FeatureAccess(purchasedTier: .free, mode: .freemium)
         let pro: [PremiumFeature] = [
-            .cinematicPresets, .industrialPresets, .customPresets, .lutImport, .advancedLookControls,
+            .cinematicPresets, .industrialPresets, .blockbusterPresets, .filmStockPresets, .nightPresets,
+            .customPresets, .lutImport, .advancedLookControls,
             .advancedEditing, .advancedPhotoEditing, .voiceFollow, .advancedRecording, .rawCapture,
         ]
         for feature in PremiumFeature.allCases {

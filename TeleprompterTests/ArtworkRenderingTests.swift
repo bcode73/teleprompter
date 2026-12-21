@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 import TeleprompterCore
 @testable import Teleprompter

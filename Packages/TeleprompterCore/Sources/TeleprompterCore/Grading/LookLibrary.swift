@@ -4,7 +4,7 @@ import Foundation
 /// and imported LUTs, stored on the device. Shared by photos and videos.
 public struct LookLibrary: Codable, Equatable, Sendable {
     public static let maximumCustomPresets = 60
-    public static let maximumImportedLUTs = 40
+    public static let maximumImportedLUTs = 120
     public static let maximumRecents = 12
     public static let maximumNameLength = 32
     public static let defaultCustomName = "My Look"

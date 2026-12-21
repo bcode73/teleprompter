@@ -34,7 +34,9 @@ The app opens on **Studio**, with the main tools one tap away:
 **Photo camera**
 - Front and back cameras, full-resolution capture, portrait and landscape
 - Live look preview: the chosen look is applied to the viewfinder, with before/after
-- Tap to focus and expose, exposure compensation, pinch and preset zoom, grid, level
+- Tap to focus and expose, exposure compensation, grid, level
+- Zoom like the built-in Camera app: lens buttons (.5, 1, 2, 3 or 5 as the phone has),
+  drag across them for a dial with every value, or pinch
 - 3 or 10 second timer, flash (off, auto, on) and white balance presets where supported
 - Frame shapes 4:3, 1:1, 16:9 and 2.39:1 (stored as a crop, so they can be changed later)
 - HEIF, JPEG, RAW (DNG) and Apple ProRAW where the device supports them
@@ -42,7 +44,7 @@ The app opens on **Studio**, with the main tools one tap away:
   with its look and crop as editable settings
 
 **Looks**
-- 44 looks in six collections, each with its own colour grade (tests check that
+- 86 looks in thirteen collections, each with its own colour grade (tests check that
   no two look alike):
   - *Cinematic:* Hollywood, Teal & Orange, Golden Hour, Cinematic Warm, Cinematic Cool,
     Moody Shadows, Soft Film, Blockbuster, Dark Cinema, Cinema Noir
@@ -55,13 +57,25 @@ The app opens on **Studio**, with the main tools one tap away:
   - *Lifestyle:* Tropical, Sunset, Urban Night, Street Photography, Travel, Vibrant Lifestyle
   - *Social Media:* TikTok Pop, Instagram Warm, YouTube Creator, Bright Lifestyle,
     Natural Vlog, High Contrast
+  - *Blockbuster:* Desert Epic, Sci-Fi Steel, Spy Thriller, Period Drama, Heist Gold, Wasteland
+  - *Film Stocks:* Warm Negative 400, Daylight Slide 100, Tungsten 500T, Pastel Negative 160,
+    Expired Film, Cross Process
+  - *Night & Neon:* Neon Noir, Midnight Blue, Sodium Street, Pink Neon, Rain City, Moonlight
+  - *Black & White:* Silver Gelatin, High Key Mono, Ink Noir, Soft Mono, Red Filter, Selenium Tone
+  - *Travel:* Mediterranean, Alpine, Safari, Nordic Fog, Island Blue, Desert Road
+  - *Wedding:* Ivory, Fine Art, Golden Vows, Garden Party, Blush, Dramatic Reception
+  - *Food & Product:* Fresh Market, Rich Plate, Clean Product, Café Mood, Studio Pop, Sweet Pastel
   - Names describe a style only; the app has no connection to any company or service.
 - One grading engine for photos and videos: thumbnails rendered from your own picture,
   intensity 0–100 %, before/after, favourites, recently used
 - Adjustments on top of a look: exposure, brightness, contrast, highlights, shadows,
   gamma, saturation, vibrance, temperature, tint, colour balance (shadows, midtones,
   highlights), fade, vignette, grain and sharpness
-- Save, duplicate, rename and delete your own looks; import `.cube` LUTs
+- Save, duplicate, rename and delete your own looks; import `.cube` LUTs one by one, many
+  at once, or a whole folder (every `.cube` file in it and its subfolders, up to 120 LUTs)
+- Grade from Gallery (Studio tab): pick up to 30 photos from Photos, try any look, saved
+  look or LUT on them live, apply it to all at once and save the results back to Photos.
+  The photos are copied in; the originals in Photos never change
 - The Looks screen (Studio › Looks) previews every look large, on your latest photo
   or a sample scene, and sets the default look for new photos or new videos
 
@@ -78,7 +92,11 @@ The app opens on **Studio**, with the main tools one tap away:
 - Front or back camera; 720p, 1080p or 4K at 24, 30 or 60 fps (only what the camera supports)
 - Live look applied to the recording; with a look, 4K records at up to 30 fps so every
   frame can be graded (the app says so)
-- Zoom, HEVC or H.264, stabilization, countdown, true pause/resume into one file, torch
+- The same zoom buttons and dial as the photo camera, including the ultra wide lens
+- Tap to focus, exposure compensation, grid, level and frame guides (2.39:1, 9:16, 4:5,
+  1:1) between takes; none of it is recorded
+- Clean Screen While Recording: only the script stays on screen; tap to show the controls
+- HEVC or H.264, stabilization, countdown, true pause/resume into one file, torch
 - The script is an on-screen overlay only: **it is never part of the recorded video**
 - Smooth auto-scroll in words per minute; font, size, spacing, alignment, width,
   colours, mirroring, prompter position, reading line; Prompter Only mode
@@ -139,7 +157,8 @@ with an existing distribution certificate; setup is in
 
 `.github/workflows/ci.yml` runs the core tests on Linux and, on a macOS runner,
 builds the app, runs all tests on a simulator and builds an unsigned Release
-build for devices. Compiler errors are reported as annotations. Pushing a new
+build for devices. Compiler errors are reported as annotations. The Home tiles
+and the zoom dial are rendered to PNGs and uploaded as the `snapshots` artifact. Pushing a new
 commit cancels the branch's running CI.
 
 ## Renaming the app
@@ -161,7 +180,7 @@ so on).
 ```
 Packages/TeleprompterCore     Foundation-only logic, unit-tested on any platform
   Grading/                    ColorGrade, GradeMath + ColorCube (3D LUT), CubeLUT parser,
-                              PresetCatalog (44 looks), LookSelection, LookLibrary
+                              PresetCatalog (86 looks), LookSelection, LookLibrary
   Photo/                      PhotoEditRecipe, EditGeometry (crop, rotate, straighten), EditHistory
   Editing/                    TrimRange, ExportPlanning
   Settings/                   Codable settings (prompter, recording, photo) with defaults
@@ -242,7 +261,7 @@ Verified:
 
 - `TeleprompterCore` builds with strict concurrency checking and warnings as
   errors; its 150 unit tests pass on Linux and on CI. They cover the grading maths
-  and colour cube, that all 44 looks are distinct, LUT parsing, look libraries,
+  and colour cube, that all 86 looks are distinct, LUT parsing, look libraries,
   photo edit geometry and history, Voice Follow alignment, settings, free/Pro
   rules, product identifiers and the purchase screen's plan list and savings.
 - The iOS app compiles on CI (Xcode 26.3) and its simulator tests pass. They cover
@@ -261,10 +280,12 @@ connected:
 ### Device test checklist
 
 1. Photo camera: every frame shape in portrait and landscape; front and back; timer,
-   flash, white balance, grid, level, tap to focus, exposure, pinch and preset zoom.
+   flash, white balance, grid, level, tap to focus, exposure, zoom buttons, the zoom dial
+   and pinch. Video: the same zoom, 0.5x on phones with an ultra wide lens, frame guides,
+   and a clean screen while recording.
 2. HEIF, JPEG, RAW and ProRAW (where supported): check files open in Photos with the
    right orientation, colours and location.
-3. Looks: switch through all 44 in the viewfinder; the preview must stay smooth.
+3. Looks: switch through all 86 in the viewfinder; the preview must stay smooth.
    The saved photo must match the preview, including at 48 MP.
 4. Photo editor: crop, straighten, rotate, flip, every adjustment, undo/redo, compare,
    Save to Photos, Save as New Photo, Revert; the original must never change.

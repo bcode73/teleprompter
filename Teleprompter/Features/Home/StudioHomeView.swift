@@ -21,6 +21,7 @@ struct StudioHomeView: View {
 
     @State private var photoCamera: PhotoCameraModel?
     @State private var videoStudio: StudioViewModel?
+    @State private var showsGalleryGrade = false
 
     nonisolated private static var recentScriptsDescriptor: FetchDescriptor<Script> {
         var descriptor = FetchDescriptor<Script>(sortBy: [SortDescriptor(\Script.updatedAt, order: .reverse)])
@@ -41,6 +42,8 @@ struct StudioHomeView: View {
                 }
 
                 captureTiles
+
+                galleryGradeCard
 
                 looksCard
 
@@ -84,6 +87,9 @@ struct StudioHomeView: View {
         }
         .fullScreenCover(item: $videoStudio) { model in
             RecordingStudioView(model: model)
+        }
+        .fullScreenCover(isPresented: $showsGalleryGrade) {
+            GalleryGradeView()
         }
     }
 
@@ -144,6 +150,55 @@ struct StudioHomeView: View {
                 }
             }
         }
+    }
+
+    /// Grade photos from the gallery with any look.
+    private var galleryGradeCard: some View {
+        Button {
+            showsGalleryGrade = true
+        } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                ZStack {
+                    ForEach(Array(LookSample.all.prefix(3).enumerated()), id: \.element.id) { index, sample in
+                        LookSampleFrame(sample: sample, showsName: false)
+                            .frame(width: 46)
+                            .rotationEffect(.degrees(Double(index - 1) * 9))
+                            .offset(x: CGFloat(index - 1) * 10)
+                            .shadow(color: .black.opacity(0.5), radius: 4)
+                    }
+                }
+                .frame(width: 78, height: 64)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Grade from Gallery")
+                        .font(.headline)
+                    Text("\(PresetCatalog.all.count) looks and your LUTs on any photo, all at once")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(Theme.Spacing.m)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 0.16, green: 0.10, blue: 0.06), Color(red: 0.05, green: 0.08, blue: 0.10)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ),
+                in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.1))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+        }
+        .buttonStyle(TilePressStyle())
+        .accessibilityLabel("Grade from Gallery")
+        .accessibilityHint("Pick photos and apply a look to all of them")
     }
 
     private var looksCard: some View {
@@ -343,8 +398,8 @@ struct CaptureTile: View {
                 CinematicBackdrop(scene: scene)
                 if showsScript {
                     ScriptLines()
-                        .padding(.horizontal, Theme.Spacing.m)
-                        .padding(.top, 34)
+                        .padding(.horizontal, 22)
+                        .padding(.top, 42)
                         .frame(maxHeight: .infinity, alignment: .top)
                 }
                 LetterboxBars(height: 8)
@@ -372,8 +427,8 @@ struct CaptureTile: View {
                         .minimumScaleFactor(0.8)
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 22)
-                .padding(.bottom, 20)
+                .padding(.horizontal, 26)
+                .padding(.bottom, 30)
             }
             .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
             .clipShape(shape)
@@ -392,17 +447,15 @@ struct CaptureTile: View {
 /// A few prompter lines, the current one bright, on the Prompter tile.
 struct ScriptLines: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Hey, welcome back")
-                .opacity(0.35)
-            Text("to the channel.")
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Welcome back.")
                 .opacity(0.35)
             Text("Today I'm showing you")
                 .foregroundStyle(.white)
             Text("how I light a scene")
-                .opacity(0.55)
+                .opacity(0.5)
         }
-        .font(.system(size: 13, weight: .semibold, design: .rounded))
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
         .foregroundStyle(.white)
         .lineLimit(1)
         .minimumScaleFactor(0.7)
@@ -422,13 +475,14 @@ struct LookSample: Identifiable {
     static let all: [LookSample] = [
         LookSample(id: "teal", name: "Teal & Orange", scene: .night, saturation: 1.2, tint: Color(red: 0.2, green: 0.6, blue: 0.7), contrast: 1.15),
         LookSample(id: "golden", name: "Golden", scene: .goldenHour, saturation: 1.1, tint: Color(red: 1.0, green: 0.7, blue: 0.3), contrast: 1.05),
-        LookSample(id: "noir", name: "Noir", scene: .night, saturation: 0, tint: .clear, contrast: 1.35),
+        LookSample(id: "noir", name: "Noir", scene: .goldenHour, saturation: 0, tint: .clear, contrast: 1.25),
         LookSample(id: "faded", name: "Faded Film", scene: .goldenHour, saturation: 0.6, tint: Color(red: 0.6, green: 0.7, blue: 0.65), contrast: 0.85)
     ]
 }
 
 struct LookSampleFrame: View {
     let sample: LookSample
+    var showsName = true
 
     var body: some View {
         VStack(spacing: 4) {
@@ -438,11 +492,13 @@ struct LookSampleFrame: View {
                 .overlay { sample.tint.opacity(0.18).blendMode(.softLight) }
                 .frame(height: 54)
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Text(sample.name)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
+            if showsName {
+                Text(sample.name)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityHidden(true)

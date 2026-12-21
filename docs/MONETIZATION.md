@@ -56,8 +56,8 @@ use it to buy each plan, check Ask to Buy and subscription expiry.
 | Free | Pro |
 | --- | --- |
 | Photo camera (HEIF, JPEG), video camera (720p/1080p at 30 fps), prompter with Auto Scroll | 4K, 24 and 60 fps recording; RAW and ProRAW photos |
-| Film, Portrait, Lifestyle and Social Media looks | The full Cinematic library and the Industrial collection |
-| Golden Hour and Cinematic Warm (free Cinematic samples) | Custom looks and imported LUTs |
+| Film, Portrait, Lifestyle, Social Media, Black & White, Travel, Wedding and Food & Product looks | The full Cinematic library and the Industrial, Blockbuster, Film Stocks and Night & Neon collections |
+| Free samples: Golden Hour, Cinematic Warm, Desert Epic, Warm Negative 400, Neon Noir | Custom looks and imported LUTs |
 | Look intensity, favourites, recents, before/after | The look adjustment panel and advanced grading (gamma, colour balance, fade, vignette, grain, sharpness) |
 | Photo editor: crop, straighten, rotate, flip, aspect ratio, exposure, contrast, highlights, shadows, colour | Video editor brightness and contrast |
 | Video trim; unified library, import, share, save to Photos | Voice Follow |

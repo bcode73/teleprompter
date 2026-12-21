@@ -77,6 +77,8 @@ struct LookPickerView: View {
     @State private var lutRenameTarget: ImportedLUT?
     @State private var lutDeleteTarget: ImportedLUT?
     @State private var showsLUTImporter = false
+    @State private var lutImportsFolder = false
+    @State private var lutImportProgress: (done: Int, total: Int)?
     @State private var importError: String?
     @State private var lockedFeature: PremiumFeature?
 
@@ -146,8 +148,17 @@ struct LookPickerView: View {
         } message: {
             Text("Looks saved with this LUT keep their other settings. Photos and videos already made don't change.")
         }
-        .fileImporter(isPresented: $showsLUTImporter, allowedContentTypes: [LUTStore.cubeType, .data]) { result in
-            importLUT(result)
+        .fileImporter(
+            isPresented: $showsLUTImporter,
+            allowedContentTypes: lutImportsFolder ? [.folder] : [LUTStore.cubeType, .data],
+            allowsMultipleSelection: !lutImportsFolder
+        ) { result in
+            switch result {
+            case .success(let urls):
+                Task { await importLUTs(from: urls) }
+            case .failure(let error):
+                importError = error.localizedDescription
+            }
         }
         .alert("Couldn't Import LUT", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK", role: .cancel) { importError = nil }
@@ -415,11 +426,16 @@ struct LookPickerView: View {
 
     @ViewBuilder
     private var lutCells: some View {
-        Button {
-            if access.isAvailable(.lutImport) {
-                showsLUTImporter = true
-            } else {
-                lockedFeature = .lutImport
+        Menu {
+            Button {
+                startLUTImport(folder: false)
+            } label: {
+                Label("Choose Files", systemImage: "doc.on.doc")
+            }
+            Button {
+                startLUTImport(folder: true)
+            } label: {
+                Label("Choose Folder", systemImage: "folder")
             }
         } label: {
             VStack(spacing: 3) {
@@ -427,11 +443,16 @@ struct LookPickerView: View {
                     .strokeBorder(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     .frame(width: 54, height: 54)
                     .overlay {
-                        Image(systemName: "plus")
-                            .font(.title3.weight(.semibold))
+                        if lutImportProgress != nil {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.title3.weight(.semibold))
+                        }
                     }
-                Text("Import .cube")
+                Text(lutImportProgress.map { "\($0.done) of \($0.total)" } ?? "Import .cube")
                     .font(.caption2.weight(.medium))
+                    .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: 60, height: 14, alignment: .top)
@@ -439,8 +460,8 @@ struct LookPickerView: View {
             }
         }
         .buttonStyle(.plain)
-        .disabled(!library.canImportMoreLUTs)
-        .accessibilityLabel("Import LUT file")
+        .disabled(!library.canImportMoreLUTs || lutImportProgress != nil)
+        .accessibilityLabel("Import LUT files or a folder of LUTs")
 
         ForEach(library.importedLUTs) { lutCell($0) }
     }
@@ -608,20 +629,82 @@ struct LookPickerView: View {
         Task { await refreshThumbnails() }
     }
 
-    private func importLUT(_ result: Result<URL, Error>) {
-        switch result {
-        case .success(let url):
+    private func startLUTImport(folder: Bool) {
+        guard access.isAvailable(.lutImport) else {
+            lockedFeature = .lutImport
+            return
+        }
+        lutImportsFolder = folder
+        showsLUTImporter = true
+    }
+
+    /// Imports .cube files, or every .cube file in a folder and its
+    /// subfolders (a whole LUT pack at once). The first one imported is
+    /// selected; files that fail are listed.
+    private func importLUTs(from urls: [URL]) async {
+        var scoped: [URL] = []
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+        var files: [URL] = []
+        for url in urls {
+            // Access to a picked folder covers the files inside it while
+            // they're read; it ends when the import finishes.
+            if url.startAccessingSecurityScopedResource() { scoped.append(url) }
+            let isFolder = url.hasDirectoryPath
+                || (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            if isFolder {
+                files += Self.cubeFiles(in: url)
+            } else {
+                files.append(url)
+            }
+        }
+        guard !files.isEmpty else {
+            importError = "No .cube files were found in that folder."
+            return
+        }
+        var first: ImportedLUT?
+        var failures: [String] = []
+        var skipped = 0
+        lutImportProgress = (0, files.count)
+        for (index, url) in files.enumerated() {
+            guard library.canImportMoreLUTs else {
+                skipped = files.count - index
+                break
+            }
             do {
                 let lut = try looks.importLUT(from: url)
-                onChange(LookSelection(source: .lut(lut.id), intensity: 1))
-                withAnimation(.snappy) { category = .luts }
-                Task { await refreshThumbnails() }
+                if first == nil { first = lut }
             } catch {
-                importError = error.localizedDescription
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
             }
-        case .failure(let error):
-            importError = error.localizedDescription
+            lutImportProgress = (index + 1, files.count)
+            await Task.yield()
         }
+        lutImportProgress = nil
+        if let first {
+            onChange(LookSelection(source: .lut(first.id), intensity: 1))
+            withAnimation(.snappy) { category = .luts }
+            await refreshThumbnails()
+        }
+        var problems: [String] = Array(failures.prefix(4))
+        if failures.count > 4 { problems.append("and \(failures.count - 4) more couldn't be read.") }
+        if skipped > 0 {
+            problems.append("\(skipped) not imported: the library holds up to \(LookLibrary.maximumImportedLUTs) LUTs.")
+        }
+        if !problems.isEmpty { importError = problems.joined(separator: "\n") }
+    }
+
+    /// Every .cube file in a folder and its subfolders, in name order.
+    private static func cubeFiles(in folder: URL) -> [URL] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
+        var result: [URL] = []
+        for case let url as URL in enumerator where url.pathExtension.lowercased() == "cube" {
+            result.append(url)
+        }
+        return result.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     private func deleteLUT() {
