@@ -213,11 +213,16 @@ queued, and pausing shifts later timestamps to give one continuous file.
 
 ## Pro
 
-Payments are **off** and no paywall exists. `FeatureAccess` is the only place
-that decides what is free, `ProPlan.proFeatures` is the one table of what will
-need Pro, and `EntitlementStore.monetizationMode` is `.allFeaturesFree`. Product
-identifiers, proposed prices (which are not stored in the app; StoreKit's
-localized prices will be shown) and the launch checklist are in
+Payments are **off** in the App Store version: `EntitlementStore.monetizationMode`
+is `.allFeaturesFree`, so every feature is free and no purchase screen is shown.
+`FeatureAccess` is the only place that decides what is free, and
+`ProPlan.proFeatures` is the one table of what will need Pro.
+
+The purchase screen (`PaywallView`) and StoreKit 2 purchasing (`PurchaseStore`)
+are built. They only appear in test builds, where Settings › Testing ›
+Preview Pro Launch shows the app as it will be once Pro is on sale and Pro can
+be bought with Apple's sandbox. Prices come from StoreKit in the user's own
+currency. Product identifiers, proposed prices and the launch checklist are in
 [docs/MONETIZATION.md](docs/MONETIZATION.md).
 
 ## Privacy
@@ -236,13 +241,14 @@ localized prices will be shown) and the launch checklist are in
 Verified:
 
 - `TeleprompterCore` builds with strict concurrency checking and warnings as
-  errors; its 147 unit tests pass on Linux and on CI. They cover the grading maths
+  errors; its 150 unit tests pass on Linux and on CI. They cover the grading maths
   and colour cube, that all 44 looks are distinct, LUT parsing, look libraries,
   photo edit geometry and history, Voice Follow alignment, settings, free/Pro
-  rules and product identifiers.
+  rules, product identifiers and the purchase screen's plan list and savings.
 - The iOS app compiles on CI (Xcode 26.3) and its simulator tests pass. They cover
   graded video export, the photo renderer (looks, geometry, metadata, HEIF/JPEG
-  export) and the photo library (import, edits, finished copies).
+  export), the photo library (import, edits, finished copies) and buying Pro in
+  StoreKit's test environment (each plan, Ask to Buy, expiry).
 
 Not verified yet, because the simulator has no camera and no iPhone has been
 connected:
@@ -271,5 +277,7 @@ connected:
 9. Voice Follow in quiet and noisy rooms; skip and re-read sentences; airplane mode.
 10. Video editor: trim, look, export as new, replace original, cancel, long 4K export.
 11. Deny each permission in turn and check each message.
-12. Debug build: Settings › Developer › Simulate Free Tier shows the planned free tier
-    without breaking anything.
+12. TestFlight build: Settings › Testing › Preview Pro Launch locks the Pro features
+    without breaking anything; tapping one opens the purchase screen; buying,
+    restoring and Manage Subscription work with a sandbox account (needs the
+    products in App Store Connect).

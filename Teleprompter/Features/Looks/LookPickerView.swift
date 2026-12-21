@@ -154,7 +154,7 @@ struct LookPickerView: View {
         } message: {
             Text(importError ?? "")
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
     }
 
     // MARK: - Sections

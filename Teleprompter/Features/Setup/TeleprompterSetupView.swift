@@ -85,7 +85,7 @@ struct TeleprompterSetupView: View {
         .fullScreenCover(item: $studio) { model in
             RecordingStudioView(model: model)
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
     }
 
     // MARK: - Sections

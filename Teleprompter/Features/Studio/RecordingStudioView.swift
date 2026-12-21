@@ -136,7 +136,7 @@ struct RecordingStudioView: View {
                 VideoDetailView(item: item, showsDoneButton: true)
             }
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
     }
 
     // MARK: - Layout

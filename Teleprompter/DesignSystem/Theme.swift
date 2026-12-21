@@ -22,6 +22,13 @@ enum Theme {
     /// The red used for anything that records.
     static let recordRed = Color(red: 1.0, green: 0.23, blue: 0.19)
 
+    /// Warm amber to plum, used for Pro.
+    static let proGradient = LinearGradient(
+        colors: [Color(red: 0.98, green: 0.62, blue: 0.22), Color(red: 0.62, green: 0.2, blue: 0.42)],
+        startPoint: .topLeading,
+        endPoint: .bottomTrailing
+    )
+
     /// A soft gradient used behind hero elements.
     static let heroGradient = LinearGradient(
         colors: [Color.accentColor, Color.accentColor.opacity(0.65)],

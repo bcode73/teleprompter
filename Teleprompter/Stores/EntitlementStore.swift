@@ -6,56 +6,76 @@ import TeleprompterCore
 ///
 /// Views and models ask `access` (a `FeatureAccess`) whether something is
 /// available; the rules for what's free and what's Pro live in
-/// `FeatureAccess` in TeleprompterCore, never in feature code.
+/// `FeatureAccess` and `ProPlan` in TeleprompterCore, never in feature code.
 ///
 /// Payments are not active: `monetizationMode` is `.allFeaturesFree`, so
-/// every user gets every feature. To launch Pro, create the `ProProduct`
-/// products in App Store Connect, build the purchase screen, switch the
-/// provider to `StoreKitEntitlementProvider` in `AppServices` and set
-/// `monetizationMode` to `.freemium`.
+/// every user gets every feature and the App Store version shows no
+/// purchase screen. Test builds (debug and TestFlight) can turn on
+/// "Preview Pro Launch" in Settings to use the app as it will be once Pro
+/// is on sale, including buying Pro with Apple's sandbox. To launch Pro,
+/// set `monetizationMode` to `.freemium` (see docs/MONETIZATION.md).
 @MainActor
 @Observable
 final class EntitlementStore {
     static let monetizationMode: MonetizationMode = .allFeaturesFree
 
     private(set) var purchasedTier: AccessTier = .free
-    /// Debug builds only: preview the app as a free-tier user would see it
-    /// once payments are live.
-    private(set) var simulatesFreeTier: Bool
+    /// True in debug and TestFlight builds, where purchases go to Apple's
+    /// sandbox and are never charged.
+    private(set) var isTestBuild: Bool
+    private var launchPreviewSetting: Bool
 
     private let provider: any EntitlementProviding
     private let defaults: UserDefaults
-    private static let simulateKey = "debug.simulateFreeTier"
+    private static let launchPreviewKey = "debug.previewProLaunch"
 
     init(provider: any EntitlementProviding = FreeEntitlementProvider(), defaults: UserDefaults = .standard) {
         self.provider = provider
         self.defaults = defaults
+        launchPreviewSetting = defaults.bool(forKey: Self.launchPreviewKey)
         #if DEBUG
-        simulatesFreeTier = defaults.bool(forKey: Self.simulateKey)
+        isTestBuild = true
         #else
-        simulatesFreeTier = false
+        // Set by `PurchaseStore` once the App Store says this is a TestFlight build.
+        isTestBuild = false
         #endif
     }
 
+    /// Test builds only: use the app as it will be once Pro is on sale.
+    var previewsProLaunch: Bool { isTestBuild && launchPreviewSetting }
+
+    /// The mode in effect: the shipped one, or freemium while previewing.
+    var mode: MonetizationMode { previewsProLaunch ? .freemium : Self.monetizationMode }
+
     var access: FeatureAccess {
-        if simulatesFreeTier {
-            return FeatureAccess(purchasedTier: .free, mode: .freemium)
-        }
-        return FeatureAccess(purchasedTier: purchasedTier, mode: Self.monetizationMode)
+        FeatureAccess(purchasedTier: purchasedTier, mode: mode)
     }
 
     func isAvailable(_ feature: PremiumFeature) -> Bool {
         access.isAvailable(feature)
     }
 
+    /// Whether Settings links to the purchase screen: once Pro is on sale,
+    /// and in test builds so purchases can be tried with Apple's sandbox.
+    var offersPro: Bool { mode == .freemium || isTestBuild }
+
+    /// Re-reads the purchased tier from the provider.
     func refresh() async {
         purchasedTier = await provider.currentTier()
     }
 
-    #if DEBUG
-    func setSimulatesFreeTier(_ value: Bool) {
-        simulatesFreeTier = value
-        defaults.set(value, forKey: Self.simulateKey)
+    /// Records the tier after `PurchaseStore` has read the App Store's
+    /// current entitlements.
+    func update(purchasedTier: AccessTier) {
+        self.purchasedTier = purchasedTier
     }
-    #endif
+
+    func markAsTestBuild() {
+        isTestBuild = true
+    }
+
+    func setPreviewsProLaunch(_ value: Bool) {
+        launchPreviewSetting = value
+        defaults.set(value, forKey: Self.launchPreviewKey)
+    }
 }

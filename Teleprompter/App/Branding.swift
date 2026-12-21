@@ -13,6 +13,23 @@ enum Branding {
             ?? "Lumacue"
     }
 
-    /// The name of the paid tier, once payments are switched on.
+    /// The name of the paid tier.
     static var proName: String { "\(appName) Pro" }
+
+    /// Terms for Pro purchases: Apple's standard licence agreement, unless
+    /// you publish your own and set it as the app's licence agreement in
+    /// App Store Connect.
+    static let termsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+
+    /// The privacy policy linked from the purchase screen: the
+    /// `PRIVACY_POLICY_URL` build setting. Nil (and no link shown) while
+    /// it's empty. App Review requires one for apps that sell subscriptions.
+    static var privacyPolicyURL: URL? {
+        guard let value = Bundle.main.infoDictionary?["LumacuePrivacyPolicyURL"] as? String,
+              !value.isEmpty,
+              let url = URL(string: value),
+              url.scheme == "https"
+        else { return nil }
+        return url
+    }
 }

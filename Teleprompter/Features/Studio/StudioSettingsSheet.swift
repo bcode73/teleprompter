@@ -56,7 +56,7 @@ struct StudioSettingsSheet: View {
                 }
             }
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .presentationContentInteraction(.scrolls)

@@ -73,7 +73,7 @@ struct PhotoCameraView: View {
                 PhotoDetailView(itemID: item.id, showsDoneButton: true)
             }
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsLooks)
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsExposure)
         .animation(.easeInOut(duration: 0.25), value: model.notice)

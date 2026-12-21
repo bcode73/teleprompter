@@ -53,7 +53,7 @@ struct PhotoEditorView: View {
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
         .sensoryFeedback(.selection, trigger: model.tool)
     }
 

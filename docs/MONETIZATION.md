@@ -1,24 +1,55 @@
 # Pro: plan and launch checklist
 
-Payments are **off**. Every feature is free for everyone, no paywall is
-shown, and no purchase code runs. This document describes how Pro is
-prepared so it can be switched on later without touching feature code.
+Payments are **off** in the App Store version: every feature is free for
+everyone and no purchase screen is shown. The purchase screen is built and
+works with StoreKit, but only test builds (debug and TestFlight) show it, so
+Pro can be tried with Apple's sandbox before it goes on sale.
 
 ## How access is decided
 
 - `PremiumFeature` (TeleprompterCore, `Premium/Entitlements.swift`) lists the
   features that *can* be part of Pro.
 - `ProPlan.proFeatures` is the one table that says which of them *will* need
-  Pro. Change what Pro includes by editing that set only.
+  Pro. Change what Pro includes by editing that set only. `ProPlan.benefits`
+  is the list the purchase screen shows; a test checks that it covers every
+  Pro feature.
 - `FeatureAccess` answers every "can the user use this?" question (features,
   presets, looks, recording formats, scroll modes) and strips locked parts
   from a look or recording settings (`sanitized`). Views and models ask it
   through `EntitlementStore.access`; there are no tier checks in feature code.
 - `EntitlementStore.monetizationMode` is `.allFeaturesFree`, which makes
   `FeatureAccess` grant everything and hide all Pro labels.
-- In Debug builds, Settings › Developer › **Simulate Free Tier** shows the app
-  as a free user would see it once Pro launches: locked items are labelled
-  and tapping one explains that it's part of Pro.
+- `PurchaseStore` loads the products, buys and restores them with StoreKit 2,
+  listens for transactions (renewals, refunds, Ask to Buy approvals,
+  purchases on other devices) and tells `EntitlementStore` whether the
+  Apple Account owns Pro.
+
+## The purchase screen
+
+`PaywallView` (Features/Pro) shows what Pro includes, the three plans with
+StoreKit's localized prices (the yearly plan's saving is worked out from the
+real prices), any introductory offer the account can still use, the
+subscription terms, Restore Purchases, Terms of Use and, once
+`PRIVACY_POLICY_URL` is set, Privacy Policy. Owners see their plan, a
+Manage Subscription button for subscriptions, and no plans.
+
+It opens from:
+
+- **Settings › Lumacue Pro**, shown once Pro is on sale and in test builds.
+- **Any locked feature** (a Pro look, Voice Follow, 4K, RAW, an advanced
+  adjustment). Features are only locked in freemium mode.
+
+### Trying it on TestFlight
+
+In a TestFlight or debug build, Settings › Testing › **Preview Pro Launch**
+switches the app to freemium: Pro features lock, and buying Pro unlocks
+them. TestFlight purchases use Apple's sandbox and are never charged. The
+products must exist in App Store Connect first (below). In the App Store
+version the switch isn't shown.
+
+`Config/Lumacue.storekit` holds the same products for StoreKit's local test
+environment; the simulator tests in `TeleprompterTests/PurchaseTests.swift`
+use it to buy each plan, check Ask to Buy and subscription expiry.
 
 ## Planned split
 
@@ -70,17 +101,16 @@ nearest available price points.
 ## Launch checklist
 
 1. Accept the Paid Apps agreement and add banking and tax details in App
-   Store Connect.
-2. Create the three products with the identifiers above, one subscription
-   group for monthly and annual, and set the prices.
-3. Add a StoreKit configuration file to the project for local testing.
-4. Build the purchase screen from `ProStoreCatalog.loadProducts()` with
-   `product.purchase()`, Restore Purchases (`AppStore.sync()`), and links to
-   the terms and privacy policy.
-5. In `AppServices`, create `EntitlementStore(provider: StoreKitEntitlementProvider())`,
-   call `refresh()` at launch and for each verified transaction from
-   `Transaction.updates`.
-6. Set `EntitlementStore.monetizationMode` to `.freemium`.
-7. Test with Simulate Free Tier, the StoreKit configuration file and a
-   sandbox account: buying, restoring, expiry, refunds, and offline launch
-   (entitlements are cached by StoreKit, so a purchase keeps working offline).
+   Store Connect (Business › Agreements).
+2. Create the three products with the identifiers above: a subscription
+   group "Lumacue Pro" with monthly and annual, and a non-consumable
+   lifetime purchase. Set the prices, display names and a review
+   screenshot of the purchase screen for each.
+3. Publish a privacy policy and set its address as the `PRIVACY_POLICY_URL`
+   build setting (Teleprompter target). App Review requires a privacy policy
+   and terms for apps that sell subscriptions; the terms default to Apple's
+   standard licence agreement (`Branding.termsOfUseURL`).
+4. Try it in TestFlight with Preview Pro Launch: buy each plan, restore on a
+   second device, cancel, and launch offline (StoreKit caches entitlements).
+5. Set `EntitlementStore.monetizationMode` to `.freemium`.
+6. Submit the app version together with the three products for review.

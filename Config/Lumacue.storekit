@@ -1,0 +1,82 @@
+{
+  "identifier": "5C1E2A6B",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "49.99",
+      "familyShareable": false,
+      "internalID": "6850400003",
+      "localizations": [
+        {
+          "description": "Every Pro look and tool, with one payment.",
+          "displayName": "Lumacue Pro Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.samsec.studio.pro.lifetime",
+      "referenceName": "Lumacue Pro Lifetime",
+      "type": "NonConsumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "en_US",
+    "_storefront": "USA",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [
+    {
+      "id": "21580001",
+      "localizations": [],
+      "name": "Lumacue Pro",
+      "subscriptions": [
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "24.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "6850400002",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Every Pro look and tool, billed yearly.",
+              "displayName": "Lumacue Pro (Yearly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.samsec.studio.pro.annual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Lumacue Pro Annual",
+          "subscriptionGroupID": "21580001",
+          "type": "RecurringSubscription"
+        },
+        {
+          "adHocOffers": [],
+          "codeOffers": [],
+          "displayPrice": "3.99",
+          "familyShareable": false,
+          "groupNumber": 2,
+          "internalID": "6850400001",
+          "introductoryOffer": null,
+          "localizations": [
+            {
+              "description": "Every Pro look and tool, billed monthly.",
+              "displayName": "Lumacue Pro (Monthly)",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "com.samsec.studio.pro.monthly",
+          "recurringSubscriptionPeriod": "P1M",
+          "referenceName": "Lumacue Pro Monthly",
+          "subscriptionGroupID": "21580001",
+          "type": "RecurringSubscription"
+        }
+      ]
+    }
+  ],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}
