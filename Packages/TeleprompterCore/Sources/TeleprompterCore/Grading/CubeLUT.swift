@@ -218,11 +218,15 @@ public struct ImportedLUT: Codable, Identifiable, Equatable, Sendable {
     public var id: UUID
     public var name: String
     public var importedAt: Date
+    /// For a LUT downloaded from a pack, its catalogue ID
+    /// (`LUTPackItem.id`); nil for files the user imported.
+    public var sourceID: String?
 
-    public init(id: UUID = UUID(), name: String, importedAt: Date = Date()) {
+    public init(id: UUID = UUID(), name: String, importedAt: Date = Date(), sourceID: String? = nil) {
         self.id = id
         self.name = name
         self.importedAt = importedAt
+        self.sourceID = sourceID
     }
 
     public init(from decoder: Decoder) throws {
@@ -230,6 +234,7 @@ public struct ImportedLUT: Codable, Identifiable, Equatable, Sendable {
         id = try c.decode(UUID.self, forKey: .id)
         name = c.decode(.name, default: "LUT")
         importedAt = c.decode(.importedAt, default: Date())
+        sourceID = (try? c.decodeIfPresent(String.self, forKey: .sourceID)) ?? nil
     }
 }
 

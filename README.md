@@ -74,6 +74,11 @@ The app opens on **Studio**, with the main tools one tap away:
 - Save, duplicate, rename and delete your own looks; import `.cube` LUTs one by one, many
   at once, or whole folders (pick one or several; every `.cube` file in them and their
   subfolders is imported, up to 120 LUTs)
+- LUT Packs (Looks › LUTs › Add LUTs › Get LUT Packs): three original packs of six LUTs
+  (Night Street, Warm Portrait, Faded Summer) made with `tools/make_lut_packs.py` and
+  downloaded from the website's R2 bucket. Each file is checked against the catalogue's
+  size and SHA-256 before it's stored; after that it works offline like any imported LUT.
+  See site/README.md to publish packs
 - Grade from Gallery (Studio tab): pick up to 30 photos from Photos, try any look, saved
   look or LUT on them live, apply it to all at once and save the results back to Photos.
   The photos are copied in; the originals in Photos never change
@@ -254,7 +259,9 @@ currency. Product identifiers, proposed prices and the launch checklist are in
 - Photos access is add-only, requested only when something is saved there;
   importing uses the system picker, which needs no permission
 - Speech recognition runs on the device only
-- No network requests, analytics or tracking of any kind
+- No analytics or tracking of any kind. The only network request is the LUT Packs
+  screen, which fetches the pack list and the files the user downloads from
+  lumacue.samsec-studio.com, with no identifiers or cookies
 
 ## Verification status
 

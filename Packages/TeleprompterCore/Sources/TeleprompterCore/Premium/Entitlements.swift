@@ -37,7 +37,7 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
     case foodPresets
     /// Saving custom preset combinations.
     case customPresets
-    /// Importing `.cube` LUT files.
+    /// Importing `.cube` LUT files and downloading LUT packs.
     case lutImport
     /// Advanced grading on top of a look: the adjustment panel in the
     /// cameras and look browser, and gamma, colour balance, fade, vignette,
@@ -73,7 +73,7 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiabl
         case .weddingPresets: return "Wedding Collection"
         case .foodPresets: return "Food & Product Collection"
         case .customPresets: return "Custom Presets"
-        case .lutImport: return "LUT Import"
+        case .lutImport: return "LUT Import & LUT Packs"
         case .advancedLookControls: return "Advanced Look Controls"
         case .advancedRecording: return "4K & High Frame Rates"
         case .rawCapture: return "RAW & ProRAW Capture"
@@ -168,7 +168,7 @@ public struct ProBenefit: Identifiable, Equatable, Sendable {
         ProBenefit(
             id: "grading",
             title: "Pro Grading",
-            detail: "Fine-tune any look, save your own and import .cube LUTs.",
+            detail: "Fine-tune any look, save your own, import .cube LUTs and download LUT packs.",
             systemImage: "slider.horizontal.3",
             features: [.advancedLookControls, .customPresets, .lutImport]
         ),

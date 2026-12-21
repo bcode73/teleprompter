@@ -78,6 +78,7 @@ struct LookPickerView: View {
     @State private var lutDeleteTarget: ImportedLUT?
     @State private var showsLUTImporter = false
     @State private var lutImportsFolder = false
+    @State private var showsLUTPacks = false
     @State private var lutImportProgress: (done: Int, total: Int)?
     @State private var importError: String?
     @State private var lockedFeature: PremiumFeature?
@@ -159,6 +160,12 @@ struct LookPickerView: View {
                 Task { await importLUTs(from: urls) }
             case .failure(let error):
                 importError = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showsLUTPacks, onDismiss: { Task { await refreshThumbnails() } }) {
+            LUTPacksView { first in
+                onChange(LookSelection(source: .lut(first.id), intensity: 1))
+                withAnimation(.snappy) { category = .luts }
             }
         }
         .alert("Couldn't Import LUT", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
@@ -438,6 +445,16 @@ struct LookPickerView: View {
             } label: {
                 Label("Choose Folders", systemImage: "folder")
             }
+            Divider()
+            Button {
+                if access.isAvailable(.lutImport) {
+                    showsLUTPacks = true
+                } else {
+                    lockedFeature = .lutImport
+                }
+            } label: {
+                Label("Get LUT Packs", systemImage: "arrow.down.circle")
+            }
         } label: {
             VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
@@ -451,7 +468,7 @@ struct LookPickerView: View {
                                 .font(.title3.weight(.semibold))
                         }
                     }
-                Text(lutImportProgress.map { "\($0.done) of \($0.total)" } ?? "Import .cube")
+                Text(lutImportProgress.map { "\($0.done) of \($0.total)" } ?? "Add LUTs")
                     .font(.caption2.weight(.medium))
                     .monospacedDigit()
                     .lineLimit(1)
@@ -462,7 +479,7 @@ struct LookPickerView: View {
         }
         .buttonStyle(.plain)
         .disabled(!library.canImportMoreLUTs || lutImportProgress != nil)
-        .accessibilityLabel("Import LUT files or folders of LUTs")
+        .accessibilityLabel("Add LUTs: import files or folders, or download LUT packs")
 
         ForEach(library.importedLUTs) { lutCell($0) }
     }

@@ -44,6 +44,15 @@ final class LUTStore: @unchecked Sendable {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable }
+        let lut = try store(data, id: id)
+        let name = lut.title ?? url.deletingPathExtension().lastPathComponent
+        return (lut, name)
+    }
+
+    /// Validates a `.cube` file's contents (for example a downloaded pack
+    /// LUT) and stores them under `id`.
+    @discardableResult
+    func store(_ data: Data, id: UUID) throws -> CubeLUT {
         let lut: CubeLUT
         do {
             lut = try CubeLUT(data: data)
@@ -52,8 +61,7 @@ final class LUTStore: @unchecked Sendable {
         }
         try data.write(to: fileURL(for: id), options: .atomic)
         remember(lut, for: id)
-        let name = lut.title ?? url.deletingPathExtension().lastPathComponent
-        return (lut, name)
+        return lut
     }
 
     /// The table for an imported LUT, or nil if its file is missing or broken.

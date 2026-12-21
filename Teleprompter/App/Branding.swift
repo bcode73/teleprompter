@@ -21,6 +21,11 @@ enum Branding {
     /// App Store Connect.
     static let termsOfUseURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 
+    /// Where the downloadable LUT packs live: `catalog.json` and the
+    /// `.cube` files below it (an R2 bucket served by the website's
+    /// Worker; see site/README.md).
+    static let lutPacksURL = URL(string: "https://lumacue.samsec-studio.com/luts/v1/")!
+
     /// The privacy policy linked from the purchase screen: the
     /// `PRIVACY_POLICY_URL` build setting. Nil (and no link shown) while
     /// it's empty. App Review requires one for apps that sell subscriptions.
