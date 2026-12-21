@@ -47,6 +47,10 @@ follow the app if it's renamed:
 | Annual | `<bundle id>.pro.annual` | Auto-renewable subscription (same group) |
 | Lifetime | `<bundle id>.pro.lifetime` | Non-consumable |
 
+With the bundle identifier `com.samsec.studio` these are
+`com.samsec.studio.pro.monthly`, `com.samsec.studio.pro.annual` and
+`com.samsec.studio.pro.lifetime`.
+
 ## Proposed prices
 
 These are proposals for setting up the products in App Store Connect. They

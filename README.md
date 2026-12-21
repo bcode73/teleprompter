@@ -113,8 +113,8 @@ The app opens on **Studio**, with the main tools one tap away:
 ## Building and running
 
 1. Open `Teleprompter.xcodeproj`.
-2. Select the **Teleprompter** target › Signing & Capabilities, choose your team,
-   and set the bundle identifier (`com.bcode73.teleprompter` today).
+2. Select the **Teleprompter** target › Signing & Capabilities and choose your
+   team. The bundle identifier is `com.samsec.studio`.
 3. Choose your iPhone as the run destination and press Run.
 
 There are no third-party dependencies. The only package is the local
@@ -144,9 +144,11 @@ Settings, currently `Studio`). The code reads it through `Branding.appName`
 and `Branding.proName`.
 
 The Xcode project, target, module and repository are still called
-"Teleprompter"; users never see those. The bundle identifier is also invisible
-to users, but it can't change once the app exists in App Store Connect, and the
-Pro product identifiers are derived from it, so choose it before registering.
+"Teleprompter"; users never see those. The bundle identifier,
+`com.samsec.studio`, is invisible to users and doesn't need to match the final
+name, but it can't change once the app exists in App Store Connect. The Pro
+product identifiers are derived from it (`com.samsec.studio.pro.monthly` and
+so on).
 
 ## Architecture
 
