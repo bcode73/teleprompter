@@ -102,7 +102,11 @@ final class PurchaseTests: XCTestCase {
 
         let identifier = try XCTUnwrap(purchases.products[.monthly]?.id)
         try session.expireSubscription(productIdentifier: identifier)
-        await purchases.refreshOwnership()
+        // The test environment applies the expiry in the background.
+        for _ in 0..<40 where purchases.ownedPlan != nil {
+            try await Task.sleep(for: .milliseconds(250))
+            await purchases.refreshOwnership()
+        }
 
         XCTAssertNil(purchases.ownedPlan)
         XCTAssertEqual(entitlements.purchasedTier, .free)

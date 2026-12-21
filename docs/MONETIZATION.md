@@ -106,10 +106,12 @@ nearest available price points.
    group "Lumacue Pro" with monthly and annual, and a non-consumable
    lifetime purchase. Set the prices, display names and a review
    screenshot of the purchase screen for each.
-3. Publish a privacy policy and set its address as the `PRIVACY_POLICY_URL`
-   build setting (Teleprompter target). App Review requires a privacy policy
-   and terms for apps that sell subscriptions; the terms default to Apple's
-   standard licence agreement (`Branding.termsOfUseURL`).
+3. Privacy policy: done. It's at https://lumacue.samsec-studio.com/privacy/
+   (the `PRIVACY_POLICY_URL` build setting), with support at /support/ and
+   terms at /terms/. Use those addresses in App Store Connect too (App
+   Information › Privacy Policy URL, and the version's Support URL). The
+   in-app terms link goes to Apple's standard licence agreement
+   (`Branding.termsOfUseURL`).
 4. Try it in TestFlight with Preview Pro Launch: buy each plan, restore on a
    second device, cancel, and launch offline (StoreKit caches entitlements).
 5. Set `EntitlementStore.monetizationMode` to `.freemium`.
