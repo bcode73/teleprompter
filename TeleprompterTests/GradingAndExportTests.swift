@@ -267,6 +267,14 @@ private enum TestImages {
     }
 }
 
+/// Each counter is used only on its own track's queue.
+private final class Feed: @unchecked Sendable {
+    var videoIndex = 0
+    var videoDone = false
+    var audioFrame = 0
+    var audioDone = false
+}
+
 /// Writes short H.264 videos with AAC sound for the exporter tests.
 private enum TestVideo {
     static let width = 160
@@ -313,21 +321,55 @@ private enum TestVideo {
 
         let format = try audioFormat()
         let frameCount = Int((duration * Double(frameRate)).rounded())
-        let audioFramesPerVideoFrame = sampleRate / Int(frameRate)
-        for index in 0..<frameCount {
-            try await waitUntilReady(video, writer: writer)
-            let frame = try makeFrame(adaptor: adaptor, index: index)
-            guard adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: frameRate)) else {
-                throw writer.error ?? Failure(reason: "append video")
+        let audioFrameCount = Int(duration * Double(sampleRate))
+        let chunk = 1_024
+        let rate = frameRate
+        let feed = Feed()
+
+        // Each track pulls its own samples when the writer can take them;
+        // feeding them in a fixed order can stall the writer's interleaving.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let group = DispatchGroup()
+            group.enter()
+            group.enter()
+            video.requestMediaDataWhenReady(on: DispatchQueue(label: "TestVideo.video")) {
+                while video.isReadyForMoreMediaData, !feed.videoDone {
+                    let index = feed.videoIndex
+                    let time = CMTime(value: CMTimeValue(index), timescale: rate)
+                    guard index < frameCount,
+                          let frame = try? Self.makeFrame(adaptor: adaptor, index: index),
+                          adaptor.append(frame, withPresentationTime: time) else {
+                        feed.videoDone = true
+                        video.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                    feed.videoIndex += 1
+                }
             }
-            try await waitUntilReady(audio, writer: writer)
-            let sound = try makeSound(format: format, start: index * audioFramesPerVideoFrame, count: audioFramesPerVideoFrame)
-            guard audio.append(sound) else {
-                throw writer.error ?? Failure(reason: "append audio")
+            audio.requestMediaDataWhenReady(on: DispatchQueue(label: "TestVideo.audio")) {
+                while audio.isReadyForMoreMediaData, !feed.audioDone {
+                    let start = feed.audioFrame
+                    let count = min(chunk, audioFrameCount - start)
+                    guard count > 0,
+                          let sound = try? Self.makeSound(format: format, start: start, count: count),
+                          audio.append(sound) else {
+                        feed.audioDone = true
+                        audio.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                    feed.audioFrame += count
+                }
+            }
+            group.notify(queue: .global()) {
+                continuation.resume()
             }
         }
-        video.markAsFinished()
-        audio.markAsFinished()
+        guard feed.videoIndex == frameCount, feed.audioFrame == audioFrameCount else {
+            writer.cancelWriting()
+            throw writer.error ?? Failure(reason: "wrote \(feed.videoIndex)/\(frameCount) frames, \(feed.audioFrame)/\(audioFrameCount) samples")
+        }
         await writer.finishWriting()
         guard writer.status == .completed else {
             throw writer.error ?? Failure(reason: "finishWriting")
@@ -365,20 +407,6 @@ private enum TestVideo {
         }
         let count = Double(size * size) * 255
         return (sums.r / count, sums.g / count, sums.b / count)
-    }
-
-    private static func waitUntilReady(_ input: AVAssetWriterInput, writer: AVAssetWriter) async throws {
-        var attempts = 0
-        while !input.isReadyForMoreMediaData {
-            if writer.status == .failed {
-                throw writer.error ?? Failure(reason: "writer failed")
-            }
-            attempts += 1
-            if attempts > 2_000 {
-                throw Failure(reason: "input never became ready")
-            }
-            try await Task.sleep(for: .milliseconds(5))
-        }
     }
 
     /// Orange with a white stripe that moves from frame to frame.
