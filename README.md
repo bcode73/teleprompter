@@ -1,101 +1,120 @@
-# Teleprompter
+# Studio (working name)
 
-A private teleprompter, camera and video studio for iPhone, built with SwiftUI.
-Write or paste a script, read it on screen while the camera records you, give
-the video a cinematic look live or afterwards, trim it and export it. The
-script is an on-screen overlay only: it is never part of the recorded video.
+A private, all-in-one cinematic studio for iPhone, built with SwiftUI: a photo
+camera and a video camera with live cinematic looks, a non-destructive photo
+editor, a video editor, a teleprompter, and one library for everything you
+make. Nothing leaves the device unless you save or share it.
 
-No account, no ads, no analytics, no backend. Scripts and videos stay on the
-iPhone, all video processing happens on the device, and everything works
-offline. Payments are not active: every feature is free for everyone today
-(see [Pro readiness](#pro-readiness)).
+No account, no ads, no analytics, no backend, no cloud processing. All photo
+and video processing happens on the iPhone, and everything works offline.
+Payments are not active: every feature is free for everyone (see
+[Pro](docs/MONETIZATION.md)).
 
-> **Status:** the code is complete but the iOS app **has not yet been compiled
-> or run**. See [Verification status](#verification-status) before relying on it.
+> **Status:** the app compiles and its tests pass on CI (Xcode 26.3, iOS
+> simulator), but the camera features have **not** been tested on a real
+> iPhone yet. See [Verification status](#verification-status).
+
+The product name is not final. See [Renaming the app](#renaming-the-app).
+
+## Modules
+
+The app opens on **Studio**, with the main tools one tap away:
+
+| Tab | What's there |
+| --- | --- |
+| **Studio** | Photo camera, Video camera, Prompter, Looks, the script in progress, recent media |
+| **Library** | Every photo and video, with filters, import, editing, sharing and storage |
+| **Prompter** | Scripts, and the teleprompter with or without the camera |
+| **Settings** | Defaults, permissions, storage, privacy |
 
 ## Features
 
-**Scripts**
-- Create, edit, rename, duplicate, share and delete scripts; paste from the clipboard
-- Library with search and sorting; word count and estimated reading time
-- Autosave while typing (SwiftData); long scripts stay fast (TextKit 1 editor)
+**Photo camera**
+- Front and back cameras, full-resolution capture, portrait and landscape
+- Live look preview: the chosen look is applied to the viewfinder, with before/after
+- Tap to focus and expose, exposure compensation, pinch and preset zoom, grid, level
+- 3 or 10 second timer, flash (off, auto, on) and white balance presets where supported
+- Frame shapes 4:3, 1:1, 16:9 and 2.39:1 (stored as a crop, so they can be changed later)
+- HEIF, JPEG, RAW (DNG) and Apple ProRAW where the device supports them
+- Optionally saves a finished copy to Photos; the original stays in the library
+  with its look and crop as editable settings
 
-**Teleprompter**
-- Smooth auto-scroll driven by `CADisplayLink` (up to 120 Hz), speed in words per minute
-- Font size, weight and style (default, rounded, serif, monospaced), line spacing,
-  alignment, text width, text and background colour, background opacity over the
-  camera, colour presets with a contrast warning
-- Reading line with highlight; text above it fades
-- Play/pause (tap the text), restart, rewind, fast-forward, drag to scroll at any time
-- Mirror horizontally and/or vertically for beam-splitter glass
-- Prompter position on the camera screen: top (nearest the front camera), centre or bottom
-- Portrait and landscape; Prompter Only mode shows full-screen text without the camera
-
-**Voice Follow**
-- On-device speech recognition (`requiresOnDeviceRecognition`): audio never leaves the iPhone
-- Matches what you say to the script with a fuzzy local alignment
-  (`VoiceFollowTracker`) that tolerates misrecognised words, skips and re-reads
-- Guards against jumps: moving more than three words ahead needs several matching
-  words including at least two distinctive ones (common words such as "the", "to"
-  and "you" count half), moving back needs three, and silence never moves the text
-- Spoken words are dimmed; you can drag the text and it continues from there
-- The status is always truthful (Starting / Listening / Paused / unavailable with
-  the reason), with one-tap fallback to Auto Scroll. If on-device recognition is
-  not available for the language, Voice Follow says so and does not start
-
-**Looks (colour grading)**
-- 24 looks in three collections, each with its own grade:
-  - *Cinematic:* Teal & Orange, Hollywood Warm, Moody Shadows, Golden Hour, Soft Film,
-    Vintage 35mm, Noir B&W, Natural Skin, Clean Studio, Cinematic Cool
-  - *Industrial:* Grit, Steel Blue, Concrete, Desaturated Documentary, Dark Factory,
-    Cold Corporate, Cyberpunk Neon, Urban Night
+**Looks**
+- 44 looks in six collections, each with its own colour grade (tests check that
+  no two look alike):
+  - *Cinematic:* Hollywood, Teal & Orange, Golden Hour, Cinematic Warm, Cinematic Cool,
+    Moody Shadows, Soft Film, Blockbuster, Dark Cinema, Cinema Noir
+  - *Industrial:* Industrial Grit, Steel Blue, Concrete, Dark Factory, Urban Industrial,
+    Desaturated Documentary, Cold Corporate, Cyberpunk Neon
+  - *Film:* Vintage 35mm, Analog Film, Retro Kodak Inspired, Soft Vintage,
+    Classic Black & White, Matte Film
+  - *Portrait:* Editorial, Luxury Portrait, Natural Skin, Beauty Studio, Fashion Magazine,
+    Clean Commercial, Soft Glamour, Professional Headshot
+  - *Lifestyle:* Tropical, Sunset, Urban Night, Street Photography, Travel, Vibrant Lifestyle
   - *Social Media:* TikTok Pop, Instagram Warm, YouTube Creator, Bright Lifestyle,
-    Natural Vlog, High Contrast (these names describe a style; the app has no
-    connection to those services)
-- Thumbnails rendered from your own camera frame, horizontally scrolling collections,
-  favourites, and a before/after split view
-- Intensity from 0 to 100 %, which blends the original image with the graded one
-- Fine adjustments on top of a look: exposure, contrast, saturation, temperature,
-  tint, highlights, shadows, fade, vignette, grain and sharpness
-- Save any combination as your own look (rename and delete them later); reset to the original
-- The look is applied live in the camera and burned into the recording: what you
-  see is what is saved
+    Natural Vlog, High Contrast
+  - Names describe a style only; the app has no connection to any company or service.
+- One grading engine for photos and videos: thumbnails rendered from your own picture,
+  intensity 0–100 %, before/after, favourites, recently used
+- Adjustments on top of a look: exposure, brightness, contrast, highlights, shadows,
+  gamma, saturation, vibrance, temperature, tint, colour balance (shadows, midtones,
+  highlights), fade, vignette, grain and sharpness
+- Save, duplicate, rename and delete your own looks; import `.cube` LUTs
+- The Looks screen (Studio › Looks) previews every look large, on your latest photo
+  or a sample scene, and sets the default look for new photos or new videos
 
-**Recording**
-- Front or back camera; 720p, 1080p or 4K at 24, 30 or 60 fps. The quality menu on the
-  camera screen and Settings list only what the camera supports
-- With a look applied, 4K records at up to 30 fps so every frame can be graded
-  live (the app says so); looks can be changed between recordings, not during one
-- Zoom by pinching or with the 1×/2× button, within the camera's limits (up to 10×)
-- HEVC or H.264, video stabilization
-- 3, 5 or 10 second countdown; true pause/resume into a single file; elapsed time
-- Torch, camera switching, controls that hide while recording, exit confirmation
-- Change speed, scroll mode and text style while recording
-- Saved to the app's video library (also visible in the Files app) and, optionally,
-  to Photos automatically. Preview, share, save to Photos and delete in the Videos tab
-- Interruptions (calls, another app taking the camera, backgrounding) finish and save
-  the recording instead of losing it; recording needs at least 500 MB free
+**Photo editor** (non-destructive)
+- Looks with intensity; the adjustments above; crop with free or fixed aspect
+  ratios, rotate, straighten (±45°), flip
+- Undo and redo, compare with the original, revert to the original at any time
+- Edits are stored as settings next to the untouched original; nothing is overwritten
+- Save to Photos or Save as New Photo at full resolution, keeping the relevant
+  metadata (capture details and location; orientation is applied)
 
-**Editing** (Videos › a video › Edit Video)
-- Trim the start and end on a filmstrip timeline, with playback of the kept range
-- Apply or change a look, its intensity, brightness and contrast, with a live
-  graded preview and before/after comparison
-- Export as a new video (the original is kept) or, after a confirmation, replace the
-  original. Progress is shown and the export can be cancelled; Save to Photos afterwards
-- Trim-only edits are copied without re-encoding (no quality loss). Graded exports are
-  decoded, graded and re-encoded frame by frame at the source's quality
+**Video camera and teleprompter**
+- Record from the Studio tab without a script, or from a script with the prompter on screen
+- Front or back camera; 720p, 1080p or 4K at 24, 30 or 60 fps (only what the camera supports)
+- Live look applied to the recording; with a look, 4K records at up to 30 fps so every
+  frame can be graded (the app says so)
+- Zoom, HEVC or H.264, stabilization, countdown, true pause/resume into one file, torch
+- The script is an on-screen overlay only: **it is never part of the recorded video**
+- Smooth auto-scroll in words per minute; font, size, spacing, alignment, width,
+  colours, mirroring, prompter position, reading line; Prompter Only mode
+- **Voice Follow:** on-device speech recognition follows your reading, with guards
+  against jumps from misrecognised words; it reports truthfully when it's unavailable
+  and Auto Scroll is always one tap away
+- Interruptions (calls, backgrounding) finish and save the recording
+
+**Video editor**
+- Trim on a filmstrip timeline; apply or change a look, its intensity, brightness and contrast
+- Export as a new video, or replace the original after a confirmation
+- Trim-only edits are copied without re-encoding; graded exports are processed
+  frame by frame, so memory stays flat even for long 4K videos
+
+**Library**
+- Photos and videos in one grid, newest first, filtered by All, Photos or Videos
+- Import photos from Photos (no full library access needed) or Files; files are
+  moved in, never read into memory whole
+- Full-screen viewer, edit, share (finished photo, or the original DNG for RAW),
+  save to Photos, delete with confirmation
+- Storage: space used by photos, videos and LUTs, free space, and confirmed
+  clean-ups such as removing items already saved to Photos
+
+**Scripts**
+- Create, edit, rename, duplicate, share, search, sort and delete; paste a new script
+  from the clipboard (without the "Allow Paste" prompt); autosave (SwiftData)
 
 ## Requirements
 
-- Xcode 16 or later (the project uses Xcode 16 folder references)
+- Xcode 16 or later (the CI uses Xcode 26.3)
 - iOS 17.0 or later, iPhone
-- A physical iPhone for the camera, microphone and Voice Follow; the simulator has no camera
+- A physical iPhone for the cameras, microphone and Voice Follow
 
 ## Building and running
 
 1. Open `Teleprompter.xcodeproj`.
 2. Select the **Teleprompter** target › Signing & Capabilities, choose your team,
-   and change the bundle identifier (`com.bcode73.teleprompter`) if needed.
+   and set the bundle identifier (`com.bcode73.teleprompter` today).
 3. Choose your iPhone as the run destination and press Run.
 
 There are no third-party dependencies. The only package is the local
@@ -104,7 +123,7 @@ There are no third-party dependencies. The only package is the local
 ### Tests
 
 ```sh
-# Core logic (runs on macOS or Linux)
+# Core logic (macOS or Linux)
 swift test --package-path Packages/TeleprompterCore
 
 # App and core tests on a simulator
@@ -112,163 +131,137 @@ xcodebuild test -project Teleprompter.xcodeproj -scheme Teleprompter \
   -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
 ```
 
-`.github/workflows/ci.yml` runs the core tests on Linux, and builds the app,
-runs all tests on a simulator and builds an unsigned Release build for devices
-on a macOS runner. Compiler errors are reported as annotations.
+`.github/workflows/ci.yml` runs the core tests on Linux and, on a macOS runner,
+builds the app, runs all tests on a simulator and builds an unsigned Release
+build for devices. Compiler errors are reported as annotations. Pushing a new
+commit cancels the branch's running CI.
+
+## Renaming the app
+
+The name shown on the home screen, in permission messages and in "… Pro" comes
+from one build setting: **`APP_DISPLAY_NAME`** (Teleprompter target › Build
+Settings, currently `Studio`). The code reads it through `Branding.appName`
+and `Branding.proName`.
+
+The Xcode project, target, module and repository are still called
+"Teleprompter"; users never see those. The bundle identifier is also invisible
+to users, but it can't change once the app exists in App Store Connect, and the
+Pro product identifiers are derived from it, so choose it before registering.
 
 ## Architecture
 
 ```
 Packages/TeleprompterCore     Foundation-only logic, unit-tested on any platform
-  Text/                       tokenizer, normalizer, word count, token index
-  VoiceFollow/                VoiceFollowTracker (alignment), WordSimilarity
-  Scrolling/                  ScrollPhysics (WPM → points/s, smooth approach)
-  Recording/                  PausableTimeline, CaptureBudget (graded 4K frame-rate limit)
-  Grading/                    ColorGrade, GradeMath + ColorCube (3D LUT), PresetCatalog,
-                              LookSelection, LookLibrary (favourites, custom looks)
-  Editing/                    TrimRange, ExportPlanning (bit rate, size estimate, progress)
-  Settings/                   Codable settings with defaults and clamping
-  Premium/                    PremiumFeature, FeatureAccess, ProProduct, EntitlementProviding
+  Grading/                    ColorGrade, GradeMath + ColorCube (3D LUT), CubeLUT parser,
+                              PresetCatalog (44 looks), LookSelection, LookLibrary
+  Photo/                      PhotoEditRecipe, EditGeometry (crop, rotate, straighten), EditHistory
+  Editing/                    TrimRange, ExportPlanning
+  Settings/                   Codable settings (prompter, recording, photo) with defaults
+  Premium/                    PremiumFeature, ProPlan, FeatureAccess, ProProduct
+  Text/, VoiceFollow/,        tokenizer, Voice Follow alignment, scroll physics,
+  Scrolling/, Recording/      pause/resume timeline, graded-4K frame budget
   Formatting/                 durations and file sizes
 
 Teleprompter/                 The iOS app
-  App/                        entry point, dependency container, tab root
-  Models/                     Script (SwiftData), RecordingItem
-  Stores/                     preferences, recording library, looks, entitlements
-  Prompter/                   PrompterTextView (UIKit renderer), PrompterController, SwiftUI wrapper
-  Services/Camera/            CameraService (AVCaptureSession), MovieWriter (AVAssetWriter), rotation
-  Services/Grading/           GradeRenderer (Core Image), GradedPreviewRenderer (Metal layer)
-  Services/Editing/           VideoExporter (passthrough or AVAssetReader → grade → AVAssetWriter)
-  Services/Speech/            SpeechRecognitionService, MicrophoneAudioSource, VoiceFollowController
-  Services/Platform/          permissions, Photos saving, StoreKit provider (not wired)
-  Features/                   Home, Library, Editor (script), Setup, Studio, Looks, Editor (video),
-                              Videos, Settings
+  App/                        entry point, services container, tabs, Branding
+  Models/                     Script (SwiftData), RecordingItem, PhotoItem
+  Stores/                     preferences, photo and video libraries, looks, LUTs, entitlements
+  Services/Camera/            CameraService (video), PhotoCameraService, MovieWriter
+  Services/Grading/           GradeRenderer (Core Image + Metal), shared by every pipeline
+  Services/Photo/             PhotoRenderer (load, render, export with metadata), import, saving
+  Services/Editing/           VideoExporter
+  Services/Speech/            speech recognition, Voice Follow
+  Services/Platform/          permissions, Photos saving, StoreKit (prepared, not active)
+  Prompter/                   PrompterTextView (UIKit renderer) and controller
+  Features/                   Home (Studio), Library, PhotoCamera, Photos, PhotoEditor,
+                              Studio (video camera), Editor (scripts, video), Looks,
+                              Setup, Settings, Videos
 ```
 
+**One grading engine.** A look resolves to a `ColorGrade` plus an optional LUT.
+The per-pixel part is baked into a 33³ colour cube (`CIColorCubeWithColorSpace`);
+glow, sharpening, vignette and grain follow, and the result is blended with the
+original by the intensity. The same `GradeRenderer` and Metal-backed `CIContext`
+grade the photo viewfinder, the video camera, the photo editor, the video editor
+and both exporters, so previews match the saved result. Photos are graded in
+Display P3, video in Rec. 709. Grain, glow and sharpening scale with the
+picture's size, so a 2560 px editor preview matches a 48 MP export.
+
+**Non-destructive photos.** A photo is its original file plus a
+`PhotoEditRecipe` (look, adjustments, crop, rotation, straightening, flips) in a
+small JSON index. Thumbnails and previews are rendered from downsampled reads of
+the original; full-resolution renders happen only when saving or sharing, into
+temporary files that are deleted afterwards.
+
 **Why the script can't appear in the video.** The camera writes frames from
-`AVCaptureVideoDataOutput` directly into `AVAssetWriter` (`MovieWriter`), graded
-or not. The prompter is an ordinary view on screen; no screen content is ever
-captured, and the grading pipeline only ever sees camera frames.
+`AVCaptureVideoDataOutput` straight into `AVAssetWriter`, graded or not. The
+prompter is an ordinary view on screen; no screen content is ever captured.
 
-**Grading.** A look is a `ColorGrade`. Its per-pixel part (exposure, contrast,
-highlights, shadows, gamma, fade, saturation, vibrance, temperature and tint,
-shadow/midtone/highlight colour balance, black-and-white mixing) is baked into a
-33³ colour cube, applied with
-`CIColorCubeWithColorSpace`; glow, sharpening, vignette and grain follow. The
-result is blended with the original by the intensity. One Metal-backed
-`CIContext` is shared by the camera, the editor and the exporter, so the
-preview, the recording and the export are graded identically.
+**Recording pipeline.** Frames stay in the sensor's orientation and the rotation
+is stored as the track's transform. With a look, each frame is graded on the GPU
+into a pixel buffer from the writer's pool before it's appended; the on-screen
+preview is drawn from the same frames. Late frames are dropped rather than
+queued, and pausing shifts later timestamps to give one continuous file.
 
-**Recording pipeline.** Frames stay in the sensor's landscape orientation
-(cheapest at 4K/60) and the rotation from `AVCaptureDevice.RotationCoordinator`
-is stored as the video track's transform. Without a look, sample buffers go
-straight to the writer. With a look, each frame is graded on the GPU into a
-pixel buffer from the writer's pool (Rec. 709) before it is appended; the
-on-screen preview is drawn from the same frames into a Metal layer, capped at
-1920 px and skipped rather than queued when the GPU is busy. Late frames are
-dropped instead of piling up. Pausing drops samples and `PausableTimeline`
-shifts later timestamps to close the gap, giving one continuous file.
-Recordings are not mirrored, like the Camera app's default.
+## Pro
 
-**Exporting.** Edits never touch the original unless the user confirms "Replace
-Original". The exporter reads one frame at a time (autorelease pool per frame),
-so memory stays flat for long 4K videos; it checks free space first, reports
-progress and stops cleanly if cancelled or if the app goes to the background
-(the GPU isn't available there).
-
-**Shared microphone.** While recording, the camera session's audio buffers go
-both to the movie file and to the speech recogniser, so the two never compete
-for the microphone. In Prompter Only mode, `AVAudioEngine` supplies the audio.
-
-**Speech requests** are rotated every 50 seconds and restarted after silences, so
-long scripts never hit the recogniser's per-request limits.
-
-## Pro readiness
-
-Payments are **not** active and no payment code runs. The app is prepared for a
-free tier and a Pro tier:
-
-- `FeatureAccess` (TeleprompterCore) is the only place that decides what is free
-  and what is Pro. Views and models ask it (through `EntitlementStore.access`);
-  there are no tier checks scattered through feature code.
-- `EntitlementStore.monetizationMode` is `.allFeaturesFree`, so everyone gets every
-  feature and no "Pro" labels are shown.
-- Planned free tier: unlimited scripts, Auto Scroll and all prompter options, basic
-  recording (720p/1080p at 30 fps), and three looks (Natural Skin, Clean Studio,
-  Natural Vlog).
-- Planned Pro: the Cinematic, Industrial and Social Media collections, custom looks,
-  fine look adjustments, 4K and 24/60 fps, Voice Follow, and editor brightness/contrast.
-- Product identifiers (`ProProduct`): `com.bcode73.teleprompter.pro.monthly`,
-  `com.bcode73.teleprompter.pro.annual` (one subscription group, "Teleprompter Pro")
-  and `com.bcode73.teleprompter.pro.lifetime` (non-consumable).
-- In Debug builds, Settings › Developer › **Simulate Free Tier** shows the app as a
-  free user will see it: Pro items are labelled and tapping one explains it.
-
-To launch Pro: create the products in App Store Connect, build a purchase screen,
-switch the provider in `AppServices` to `StoreKitEntitlementProvider` (StoreKit 2
-`Transaction.currentEntitlements`) and set `monetizationMode` to `.freemium`.
+Payments are **off** and no paywall exists. `FeatureAccess` is the only place
+that decides what is free, `ProPlan.proFeatures` is the one table of what will
+need Pro, and `EntitlementStore.monetizationMode` is `.allFeaturesFree`. Product
+identifiers, proposed prices (which are not stored in the app; StoreKit's
+localized prices will be shown) and the launch checklist are in
+[docs/MONETIZATION.md](docs/MONETIZATION.md).
 
 ## Privacy
 
 - Scripts: SwiftData store in the app container
-- Videos: `Documents/Recordings` (Files app › On My iPhone › Teleprompter), with a
-  small JSON index in Application Support and thumbnails in Caches
-- Looks: favourites and custom looks in the app's preferences
-- Photos access is add-only and requested only when a video is saved there
-- Speech recognition is required to run on the device; it is never sent to a server
+- Photos: `Documents/Photos`, videos: `Documents/Recordings` (also visible in the
+  Files app), with small JSON indexes in Application Support
+- Looks, favourites, custom looks: app preferences; imported LUTs: Application Support
+- Photos access is add-only, requested only when something is saved there;
+  importing uses the system picker, which needs no permission
+- Speech recognition runs on the device only
 - No network requests, analytics or tracking of any kind
 
 ## Verification status
 
-What has been verified:
+Verified:
 
 - `TeleprompterCore` builds with strict concurrency checking and warnings as
-  errors, and its 102 unit tests pass (Swift 6 toolchain on Linux). They cover the
-  tokenizer and word counts; Voice Follow alignment (misrecognitions, skips,
-  re-reads, repeated phrases, number words, random off-script speech); pause/resume
-  timestamp maths; settings decoding and clamping; the grading maths and colour
-  cube; that all 24 looks are distinct from each other; intensity, favourites and
-  custom looks; free/Pro access rules; the graded-4K frame-rate budget; trimming
-  and export planning; and formatting.
-- Every app source file parses with the Swift compiler.
+  errors; its 147 unit tests pass on Linux and on CI. They cover the grading maths
+  and colour cube, that all 44 looks are distinct, LUT parsing, look libraries,
+  photo edit geometry and history, Voice Follow alignment, settings, free/Pro
+  rules and product identifiers.
+- The iOS app compiles on CI (Xcode 26.3) and its simulator tests pass. They cover
+  graded video export, the photo renderer (looks, geometry, metadata, HEIF/JPEG
+  export) and the photo library (import, edits, finished copies).
 
-What has **not** been verified yet:
+Not verified yet, because the simulator has no camera and no iPhone has been
+connected:
 
-- **The iOS app has not been compiled.** It was written without access to a Mac,
-  and the macOS CI job has not run because GitHub Actions jobs on this account
-  are blocked by a billing issue. Expect a round of compiler fixes on the first
-  build; the CI workflow will report them as soon as Actions can run.
-- Nothing has been run on a simulator or an iPhone: camera capture, live grading
-  performance, recording, pause/resume, orientation, zoom, torch, the video editor,
-  exporting, Photos saving, Voice Follow accuracy and scrolling smoothness are untested.
+- Photo and video capture, RAW/ProRAW, focus, exposure, zoom, flash, white balance,
+  the level, live grading performance and heat, recording, pause/resume,
+  orientation, Voice Follow accuracy, saving to Photos, and the look of the UI on
+  a real screen.
 
 ### Device test checklist
 
-Run these on a real iPhone before shipping:
-
-1. Create, paste, edit, rename, duplicate, search and delete scripts; force-quit and relaunch (autosave).
-2. Auto Scroll: speed changes, tap to pause, drag, rewind/fast-forward, restart, end of script.
-3. Every style option including font style and prompter position (top, centre, bottom),
-   mirroring, landscape and portrait, a very long script (10,000+ words).
-4. Record with the front camera in portrait and landscape; check the saved video is upright,
-   **not mirrored**, contains no teleprompter text, and has sound.
-5. Repeat with the back camera, 4K/60 fps, 24 fps, HEVC and H.264, zoom and the torch.
-6. Countdown cancel; pause/resume recording several times; check the file has no gaps or frozen frames.
-7. Receive a call, lock the phone, and switch apps while recording: the video up to that point is saved.
-8. Deny camera, microphone, speech and Photos permissions in turn and check each message.
-9. Voice Follow in a quiet room and with background noise; skip a sentence; re-read a sentence;
-   talk off-script for a while; pause for 30+ seconds; airplane mode (must keep working on device).
-10. Save to Photos automatically and manually; delete from the app and confirm the Photos copy stays.
-11. Looks: open the look tray, check thumbnails show your own frame, switch between all 24 looks,
-    change intensity, compare, favourite, adjust, save/rename/delete a custom look. The preview
-    must stay smooth and the phone must not overheat over a few minutes.
-12. Record with a look at 1080p/60 and 4K (30 fps): the saved video must match the preview, play
-    in Photos with correct colours, and have no dropped-frame stutter. Record without a look and
-    check nothing changed from before.
-13. Editor: trim both ends, play the kept range, apply a look and brightness/contrast, compare,
-    export as new (original unchanged), export replacing the original (after the confirmation),
-    cancel an export half-way, background the app during an export, export a long 4K video,
-    and save an export to Photos.
-14. Debug build: turn on Settings › Developer › Simulate Free Tier and check that only the three
-    free looks, 720p/1080p at 30 fps and Auto Scroll are available, and that tapping a Pro item
-    explains it instead of doing nothing.
+1. Photo camera: every frame shape in portrait and landscape; front and back; timer,
+   flash, white balance, grid, level, tap to focus, exposure, pinch and preset zoom.
+2. HEIF, JPEG, RAW and ProRAW (where supported): check files open in Photos with the
+   right orientation, colours and location.
+3. Looks: switch through all 44 in the viewfinder; the preview must stay smooth.
+   The saved photo must match the preview, including at 48 MP.
+4. Photo editor: crop, straighten, rotate, flip, every adjustment, undo/redo, compare,
+   Save to Photos, Save as New Photo, Revert; the original must never change.
+5. Library: import from Photos and Files (including large and RAW files), filters,
+   share, delete, storage clean-ups.
+6. Video camera from the Studio tab (no script) and from a script; check the saved
+   video is upright, **not mirrored**, contains no teleprompter text, and has sound.
+7. Record with a look at 1080p/60 and 4K/30; no dropped-frame stutter; colours match.
+8. Pause/resume several times; receive a call while recording; lock the phone.
+9. Voice Follow in quiet and noisy rooms; skip and re-read sentences; airplane mode.
+10. Video editor: trim, look, export as new, replace original, cancel, long 4K export.
+11. Deny each permission in turn and check each message.
+12. Debug build: Settings › Developer › Simulate Free Tier shows the planned free tier
+    without breaking anything.

@@ -212,6 +212,24 @@ public struct LookAdjustments: Codable, Hashable, Sendable {
 
     public var isZero: Bool { self == LookAdjustments() }
 
+    /// Only the basic light and colour adjustments (exposure, brightness,
+    /// contrast, highlights, shadows, saturation, vibrance, temperature and
+    /// tint), without gamma, colour balance or the finish (fade, vignette,
+    /// grain, sharpness), which belong to advanced grading.
+    public var basicOnly: LookAdjustments {
+        var a = LookAdjustments()
+        a.exposure = exposure
+        a.brightness = brightness
+        a.contrast = contrast
+        a.highlights = highlights
+        a.shadows = shadows
+        a.saturation = saturation
+        a.vibrance = vibrance
+        a.temperature = temperature
+        a.tint = tint
+        return a
+    }
+
     public func clamped() -> LookAdjustments {
         var a = self
         a.exposure = exposure.clamped(to: Self.exposureRange)

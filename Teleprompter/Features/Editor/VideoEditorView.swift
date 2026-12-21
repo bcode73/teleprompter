@@ -235,7 +235,7 @@ struct VideoEditorView: View {
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .controlSize(.small)
-                .disabled(model.look.adjustments.exposure == 0 && model.look.adjustments.contrast == 0)
+                .disabled(model.look.adjustments.brightness == 0 && model.look.adjustments.contrast == 0)
             }
         }
         .padding(.horizontal, Theme.Spacing.m)

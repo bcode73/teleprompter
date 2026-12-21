@@ -23,7 +23,10 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
     case customPresets
     /// Importing `.cube` LUT files.
     case lutImport
-    /// Fine adjustments (exposure, contrast, temperature, grain…) on top of a preset.
+    /// Advanced grading on top of a look: the adjustment panel in the
+    /// cameras and look browser, and gamma, colour balance, fade, vignette,
+    /// grain and sharpness wherever they're stored. Basic light and colour
+    /// adjustments made in the photo editor are kept without it.
     case advancedLookControls
     /// 4K and 24/60 fps recording.
     case advancedRecording
@@ -33,7 +36,9 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
     case voiceFollow
     /// Brightness/contrast and fine adjustments in the video editor.
     case advancedEditing
-    /// Light, colour and finish adjustments and straightening in the photo editor.
+    /// The photo editor's advanced adjustments: gamma, fade, vignette,
+    /// grain, sharpness and colour balance. Cropping, straightening and the
+    /// basic light and colour adjustments are always included.
     case advancedPhotoEditing
 
     public var title: String {
@@ -188,9 +193,9 @@ public struct FeatureAccess: Equatable, Sendable {
     }
 
     /// The selection with anything the user can't access removed: a locked
-    /// preset falls back to the original, adjustments are dropped without
-    /// Advanced Look Controls, custom presets need Custom Presets and
-    /// imported LUTs need LUT Import.
+    /// preset falls back to the original, advanced adjustments are dropped
+    /// without Advanced Look Controls (basic light and colour stay), custom
+    /// presets need Custom Presets and imported LUTs need LUT Import.
     public func sanitized(_ selection: LookSelection) -> LookSelection {
         var result = selection
         switch selection.source {
@@ -210,7 +215,7 @@ public struct FeatureAccess: Equatable, Sendable {
             }
         }
         if !isAvailable(.advancedLookControls) {
-            result.adjustments = LookAdjustments()
+            result.adjustments = selection.adjustments.basicOnly
         }
         return result
     }

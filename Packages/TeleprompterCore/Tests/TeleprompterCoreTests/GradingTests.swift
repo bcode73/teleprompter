@@ -481,10 +481,20 @@ final class FeatureAccessTests: XCTestCase {
         let free = FeatureAccess(purchasedTier: .free, mode: .freemium)
         var adjustments = LookAdjustments()
         adjustments.exposure = 0.3
+        adjustments.temperature = -0.2
+        adjustments.grain = 0.5
+        adjustments.gamma = 0.1
+        adjustments.shadowWheel = ColorWheel(hueDegrees: 200, amount: 0.4)
         let locked = LookSelection(source: .preset("cinematic.noir"), intensity: 0.6, adjustments: adjustments)
         let sanitized = free.sanitized(locked)
         XCTAssertEqual(sanitized.source, .original)
-        XCTAssertTrue(sanitized.adjustments.isZero)
+        // Basic light and colour survive; advanced grading doesn't.
+        XCTAssertEqual(sanitized.adjustments.exposure, 0.3)
+        XCTAssertEqual(sanitized.adjustments.temperature, -0.2)
+        XCTAssertEqual(sanitized.adjustments.grain, 0)
+        XCTAssertEqual(sanitized.adjustments.gamma, 0)
+        XCTAssertEqual(sanitized.adjustments.shadowWheel, .zero)
+        XCTAssertEqual(sanitized.adjustments, adjustments.basicOnly)
         XCTAssertFalse(free.isAvailable(locked))
 
         let allowed = LookSelection(source: .preset("cinematic.naturalSkin"), intensity: 0.6)
