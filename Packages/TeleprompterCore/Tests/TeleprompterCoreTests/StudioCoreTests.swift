@@ -329,6 +329,22 @@ final class StudioLookLibraryTests: XCTestCase {
         XCTAssertEqual(everyone.sanitized(lutLook), lutLook)
     }
 
+    func testProPlanFollowsThePlannedPremiumFeatures() {
+        let free = FeatureAccess(purchasedTier: .free, mode: .freemium)
+        let pro: [PremiumFeature] = [
+            .cinematicPresets, .industrialPresets, .customPresets, .lutImport, .advancedLookControls,
+            .advancedEditing, .advancedPhotoEditing, .voiceFollow, .advancedRecording, .rawCapture,
+        ]
+        for feature in PremiumFeature.allCases {
+            XCTAssertEqual(free.isAvailable(feature), !pro.contains(feature), feature.rawValue)
+            XCTAssertEqual(ProPlan.requiresPro(feature), pro.contains(feature), feature.rawValue)
+        }
+        // While payments are off nothing is locked, whatever the plan says.
+        let everyone = FeatureAccess(purchasedTier: .free, mode: .allFeaturesFree)
+        XCTAssertTrue(PremiumFeature.allCases.allSatisfy(everyone.isAvailable))
+        XCTAssertFalse(everyone.showsProBadges)
+    }
+
     func testEveryCollectionHasItsOwnFeature() {
         let features = PresetCollection.allCases.map(PremiumFeature.collectionFeature(for:))
         XCTAssertEqual(Set(features).count, PresetCollection.allCases.count)

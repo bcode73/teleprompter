@@ -1,6 +1,7 @@
 import Foundation
 
-/// Features that belong to the Pro tier.
+/// Features that can be sold as part of Pro. Which of them actually need
+/// Pro is decided by `ProPlan.proFeatures`.
 ///
 /// Feature code never compares tiers itself: it asks `FeatureAccess`
 /// whether a feature (or a preset, or a recording format) is available, so
@@ -66,18 +67,49 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// The planned split between the free tier and Pro: the one table to edit
+/// to change what Pro includes. Nothing here is enforced while payments are
+/// off (`MonetizationMode.allFeaturesFree`).
+public enum ProPlan {
+    /// Features that need Pro once payments are switched on: the full
+    /// Cinematic library, the Industrial collection, advanced grading and
+    /// editing, custom presets, LUT import, Voice Follow and advanced
+    /// recording. Everything else, including the Film, Portrait, Lifestyle
+    /// and Social Media collections, stays free.
+    public static let proFeatures: Set<PremiumFeature> = [
+        .cinematicPresets,
+        .industrialPresets,
+        .customPresets,
+        .lutImport,
+        .advancedLookControls,
+        .advancedEditing,
+        .advancedPhotoEditing,
+        .voiceFollow,
+        .advancedRecording,
+        .rawCapture,
+    ]
+
+    public static func requiresPro(_ feature: PremiumFeature) -> Bool {
+        proFeatures.contains(feature)
+    }
+}
+
 /// The user's purchased access level.
 public enum AccessTier: String, Codable, Sendable {
     case free
     case premium
 }
 
-/// The App Store products that will unlock Pro. Create them in App Store
-/// Connect with exactly these identifiers.
+/// The App Store products that will unlock Pro.
+///
+/// Identifiers are the app's bundle identifier plus a suffix (for example
+/// `com.example.studio.pro.monthly`), so renaming the app needs no code
+/// change. Prices are never stored in the app: the purchase screen shows
+/// StoreKit's localized `Product.displayPrice` for the user's storefront.
 public enum ProProduct: String, CaseIterable, Sendable {
-    case monthly = "com.bcode73.teleprompter.pro.monthly"
-    case annual = "com.bcode73.teleprompter.pro.annual"
-    case lifetime = "com.bcode73.teleprompter.pro.lifetime"
+    case monthly
+    case annual
+    case lifetime
 
     public enum Kind: Sendable {
         case autoRenewableSubscription
@@ -91,10 +123,20 @@ public enum ProProduct: String, CaseIterable, Sendable {
         }
     }
 
-    /// Both subscriptions belong to one group so users can switch between them.
-    public static let subscriptionGroupName = "Teleprompter Pro"
+    /// The product identifier to create in App Store Connect.
+    public func identifier(bundleIdentifier: String) -> String {
+        "\(bundleIdentifier).pro.\(rawValue)"
+    }
 
-    public static var identifiers: Set<String> { Set(allCases.map(\.rawValue)) }
+    public static func identifiers(bundleIdentifier: String) -> Set<String> {
+        Set(allCases.map { $0.identifier(bundleIdentifier: bundleIdentifier) })
+    }
+
+    /// The product a StoreKit identifier belongs to, if any.
+    public init?(identifier: String, bundleIdentifier: String) {
+        guard let match = Self.allCases.first(where: { $0.identifier(bundleIdentifier: bundleIdentifier) == identifier }) else { return nil }
+        self = match
+    }
 }
 
 /// Whether payments are live.
@@ -126,7 +168,7 @@ public struct FeatureAccess: Equatable, Sendable {
     public var showsProBadges: Bool { mode == .freemium && !isPro }
 
     public func isAvailable(_ feature: PremiumFeature) -> Bool {
-        tier == .premium
+        tier == .premium || !ProPlan.requiresPro(feature)
     }
 
     // MARK: Presets

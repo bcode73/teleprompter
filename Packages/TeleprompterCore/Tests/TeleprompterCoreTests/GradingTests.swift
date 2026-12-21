@@ -251,8 +251,11 @@ final class PresetCatalogTests: XCTestCase {
         }
     }
 
-    func testExactlyThreeFreePresets() {
-        XCTAssertEqual(PresetCatalog.freePresets.map(\.name).sorted(), ["Clean Commercial", "Natural Skin", "Natural Vlog"])
+    func testFreeSamplePresets() {
+        XCTAssertEqual(
+            PresetCatalog.freePresets.map(\.name).sorted(),
+            ["Cinematic Warm", "Clean Commercial", "Golden Hour", "Natural Skin", "Natural Vlog"]
+        )
     }
 
     func testEveryPresetChangesTheImage() {
@@ -453,7 +456,12 @@ final class FeatureAccessTests: XCTestCase {
         let access = FeatureAccess(purchasedTier: .free, mode: .freemium)
         XCTAssertFalse(access.isPro)
         XCTAssertTrue(access.showsProBadges)
-        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).count, 3)
+        // The full Cinematic library and the Industrial collection need Pro;
+        // the other collections and the free Cinematic samples don't.
+        let expected = PresetCatalog.all.filter { $0.isFree || ($0.collection != .cinematic && $0.collection != .industrial) }
+        XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).map(\.id), expected.map(\.id))
+        XCTAssertTrue(expected.contains { $0.collection == .cinematic })
+        XCTAssertFalse(expected.contains { $0.collection == .industrial })
         XCTAssertFalse(access.isAvailable(scrollMode: .voice))
         XCTAssertTrue(access.isAvailable(scrollMode: .automatic))
         XCTAssertTrue(access.isAvailable(resolution: .hd1080))
@@ -492,7 +500,12 @@ final class FeatureAccessTests: XCTestCase {
     }
 
     func testProductIdentifiers() {
-        XCTAssertEqual(ProProduct.identifiers.count, 3)
+        let bundle = "com.example.studio"
+        XCTAssertEqual(ProProduct.identifiers(bundleIdentifier: bundle), [
+            "com.example.studio.pro.monthly", "com.example.studio.pro.annual", "com.example.studio.pro.lifetime",
+        ])
+        XCTAssertEqual(ProProduct(identifier: "com.example.studio.pro.annual", bundleIdentifier: bundle), .annual)
+        XCTAssertNil(ProProduct(identifier: "com.other.app.pro.annual", bundleIdentifier: bundle))
         XCTAssertEqual(ProProduct.monthly.kind, .autoRenewableSubscription)
         XCTAssertEqual(ProProduct.annual.kind, .autoRenewableSubscription)
         XCTAssertEqual(ProProduct.lifetime.kind, .nonConsumable)

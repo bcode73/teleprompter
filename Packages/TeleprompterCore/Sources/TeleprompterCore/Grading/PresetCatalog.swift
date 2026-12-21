@@ -30,7 +30,8 @@ public struct LookPreset: Identifiable, Equatable, Sendable {
     /// One line describing the look, for accessibility and the picker.
     public let summary: String
     public let grade: ColorGrade
-    /// Included in the free tier.
+    /// Free even when its collection needs Pro (see `ProPlan`), so the
+    /// free tier can try a few looks from every collection.
     public let isFree: Bool
 
     init(_ id: String, _ name: String, _ collection: PresetCollection, free: Bool = false, _ summary: String, _ configure: (inout ColorGrade) -> Void) {
@@ -90,7 +91,7 @@ public enum PresetCatalog {
             g.highlightBalance = RGBVector(0.07, 0.025, -0.05)
             g.vignette = 0.25
         },
-        LookPreset("cinematic.goldenHour", "Golden Hour", .cinematic, "Late-afternoon sun") { g in
+        LookPreset("cinematic.goldenHour", "Golden Hour", .cinematic, free: true, "Late-afternoon sun") { g in
             g.exposure = 0.1
             g.temperature = 0.55
             g.tint = 0.08
@@ -101,7 +102,7 @@ public enum PresetCatalog {
             g.highlightBalance = RGBVector(0.08, 0.04, -0.04)
             g.glow = 0.25
         },
-        LookPreset("cinematic.warm", "Cinematic Warm", .cinematic, "Warm amber midtones with deep, rich blacks") { g in
+        LookPreset("cinematic.warm", "Cinematic Warm", .cinematic, free: true, "Warm amber midtones with deep, rich blacks") { g in
             g.temperature = 0.22
             g.contrast = 0.35
             g.shadows = -0.25
