@@ -42,20 +42,24 @@ final class CameraService: NSObject, @unchecked Sendable {
         let hasTorch: Bool
         /// True when the requested resolution or frame rate wasn't available.
         let isFallback: Bool
-        /// Zoom factors this camera allows (1 is no zoom).
-        let zoomRange: ClosedRange<CGFloat>
+        /// Zoom as the user sees it (1 is the main lens, 0.5 the ultra
+        /// wide), with the lens buttons and the dial's marks.
+        let zoomScale: ZoomScale
+        let supportsFocusPoint: Bool
+        let supportsExposurePoint: Bool
+        /// Exposure compensation range in EV; 0...0 when not supported.
+        let exposureBiasRange: ClosedRange<Float>
 
         var summary: String { "\(resolution.title) · \(frameRate) fps" }
-        var canZoom: Bool { zoomRange.upperBound > zoomRange.lowerBound + 0.01 }
+        var canZoom: Bool { zoomScale.canZoom }
     }
-
-    /// Digital zoom beyond this looks poor; the camera may allow far more.
-    static let maximumZoomFactor: CGFloat = 10
 
     enum Event {
         case interrupted(String)
         case interruptionEnded
         case runtimeError(String)
+        /// The scene changed a lot since the last tap to focus.
+        case subjectAreaChanged
     }
 
     enum CameraError: LocalizedError {
@@ -99,6 +103,15 @@ final class CameraService: NSObject, @unchecked Sendable {
     private static let stopTimeout: TimeInterval = 4
     private var observers: [NSObjectProtocol] = []
 
+    /// The camera in use, for matching device notifications (any thread).
+    private var currentDevice: AVCaptureDevice? {
+        deviceLock.lock()
+        defer { deviceLock.unlock() }
+        return activeDevice
+    }
+    private let deviceLock = NSLock()
+    private var activeDevice: AVCaptureDevice?
+
     // sessionQueue state
     private var videoInput: AVCaptureDeviceInput?
     private var audioInput: AVCaptureDeviceInput?
@@ -131,6 +144,10 @@ final class CameraService: NSObject, @unchecked Sendable {
         observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] note in
             self?.handleRuntimeError(note)
         })
+        observers.append(center.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let device = note.object as? AVCaptureDevice, device == self.currentDevice else { return }
+            self.onEvent?(.subjectAreaChanged)
+        })
     }
 
     deinit {
@@ -141,16 +158,33 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // MARK: - Device discovery
 
-    static func device(for position: CameraPositionOption) -> AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .front ? .front : .back)
+    /// The cameras for a side, best first: on the back a multi-lens camera
+    /// (so zoom moves between the ultra wide, wide and telephoto lenses,
+    /// like the built-in Camera app), then the main lens alone.
+    static func devices(for position: CameraPositionOption) -> [AVCaptureDevice] {
+        let wide = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .front ? .front : .back)
+        guard position == .back else { return wide.map { [$0] } ?? [] }
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera]
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .back)
+        let multiLens = types.lazy.compactMap { type in discovery.devices.first { $0.deviceType == type } }.first
+        return [multiLens, wide].compactMap { $0 }
+    }
+
+    /// The camera to record with: the multi-lens camera when it offers the
+    /// requested quality, else the main lens when that does, else the first.
+    static func device(for position: CameraPositionOption, resolution: VideoResolution, frameRate: Int) -> AVCaptureDevice? {
+        let candidates = devices(for: position)
+        return candidates.first { bestFormat(on: $0, resolution: resolution, frameRate: frameRate) != nil } ?? candidates.first
     }
 
     /// Resolutions and frame rates the camera supports, for settings UI.
     static func supportedOptions(for position: CameraPositionOption) -> [VideoResolution: [FrameRateOption]] {
-        guard let device = device(for: position) else { return [:] }
+        let devices = devices(for: position)
         var options: [VideoResolution: [FrameRateOption]] = [:]
         for resolution in VideoResolution.allCases {
-            let rates = FrameRateOption.allCases.filter { bestFormat(on: device, resolution: resolution, frameRate: $0.framesPerSecond) != nil }
+            let rates = FrameRateOption.allCases.filter { rate in
+                devices.contains { bestFormat(on: $0, resolution: resolution, frameRate: rate.framesPerSecond) != nil }
+            }
             if !rates.isEmpty { options[resolution] = rates }
         }
         return options
@@ -209,7 +243,11 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     private func configureOnSessionQueue(_ configuration: Configuration, includeAudio: Bool) throws -> ActiveFormat {
-        guard let device = Self.device(for: configuration.position) else { throw CameraError.noCamera }
+        guard let device = Self.device(
+            for: configuration.position,
+            resolution: configuration.resolution,
+            frameRate: configuration.frameRate.framesPerSecond
+        ) else { throw CameraError.noCamera }
 
         session.beginConfiguration()
         defer { session.commitConfiguration() }
@@ -226,6 +264,9 @@ final class CameraService: NSObject, @unchecked Sendable {
         guard session.canAddInput(input) else { throw CameraError.cannotAddInput }
         session.addInput(input)
         videoInput = input
+        deviceLock.lock()
+        activeDevice = device
+        deviceLock.unlock()
 
         // Microphone input (added once, kept across camera switches).
         if includeAudio, audioInput == nil,
@@ -279,11 +320,11 @@ final class CameraService: NSObject, @unchecked Sendable {
         if selection.format.supportedColorSpaces.contains(.sRGB) {
             device.activeColorSpace = .sRGB
         }
-        let zoomRange = Self.zoomRange(for: device)
+        let zoomScale = Self.zoomScale(for: device)
         if device.isRampingVideoZoom {
             device.cancelVideoZoomRamp()
         }
-        device.videoZoomFactor = zoomRange.lowerBound
+        device.videoZoomFactor = Self.deviceZoomFactor(forDisplayZoom: 1, scale: zoomScale, on: device)
         if device.isFocusModeSupported(.continuousAutoFocus) {
             device.focusMode = .continuousAutoFocus
         }
@@ -293,6 +334,8 @@ final class CameraService: NSObject, @unchecked Sendable {
         if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
             device.whiteBalanceMode = .continuousAutoWhiteBalance
         }
+        device.isSubjectAreaChangeMonitoringEnabled = false
+        device.setExposureTargetBias(0, completionHandler: nil)
         device.unlockForConfiguration()
         activeFrameRate = selection.frameRate
 
@@ -341,14 +384,26 @@ final class CameraService: NSObject, @unchecked Sendable {
             hasTorch: device.hasTorch,
             isFallback: selection.resolution != configuration.resolution
                 || selection.frameRate != configuration.frameRate.framesPerSecond,
-            zoomRange: zoomRange
+            zoomScale: zoomScale,
+            supportsFocusPoint: device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus),
+            supportsExposurePoint: device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose),
+            exposureBiasRange: device.minExposureTargetBias...device.maxExposureTargetBias
         )
     }
 
-    private static func zoomRange(for device: AVCaptureDevice) -> ClosedRange<CGFloat> {
-        let lower = max(1, device.minAvailableVideoZoomFactor)
-        let upper = max(lower, min(device.maxAvailableVideoZoomFactor, maximumZoomFactor))
-        return lower...upper
+    static func zoomScale(for device: AVCaptureDevice) -> ZoomScale {
+        let startsAtUltraWide = device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera
+        return ZoomScale.camera(
+            deviceMinimum: Double(device.minAvailableVideoZoomFactor),
+            deviceMaximum: Double(device.maxAvailableVideoZoomFactor),
+            lensSwitchOvers: device.virtualDeviceSwitchOverVideoZoomFactors.map(\.doubleValue),
+            startsAtUltraWide: startsAtUltraWide
+        )
+    }
+
+    private static func deviceZoomFactor(forDisplayZoom zoom: CGFloat, scale: ZoomScale, on device: AVCaptureDevice) -> CGFloat {
+        let wanted = CGFloat(scale.deviceFactor(forDisplayZoom: Double(zoom)))
+        return min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
     }
 
     // MARK: - Running
@@ -396,13 +451,55 @@ final class CameraService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Zooms within the camera's range. `animated` ramps smoothly (for
-    /// buttons); pinching sets the factor directly.
-    func setZoom(_ factor: CGFloat, animated: Bool) {
+    /// Focuses and meters at a point (point-of-interest coordinates) and
+    /// holds there until `resetFocus()`, so the shot doesn't shift while
+    /// recording.
+    func focus(at point: CGPoint) {
         sessionQueue.async {
             guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
-            let range = Self.zoomRange(for: device)
-            let clamped = min(max(factor, range.lowerBound), range.upperBound)
+            if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = point
+                device.focusMode = .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                device.exposurePointOfInterest = point
+                device.exposureMode = .autoExpose
+            }
+            device.isSubjectAreaChangeMonitoringEnabled = true
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Back to continuous focus and exposure across the whole frame.
+    func resetFocus() {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            let centre = CGPoint(x: 0.5, y: 0.5)
+            if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = centre }
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = centre }
+            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            device.isSubjectAreaChangeMonitoringEnabled = false
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Exposure compensation in EV (brighter above 0).
+    func setExposureBias(_ bias: Float) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            device.setExposureTargetBias(min(max(bias, device.minExposureTargetBias), device.maxExposureTargetBias), completionHandler: nil)
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Zooms to a value as the user sees it (1 is the main lens).
+    /// `animated` ramps smoothly (for lens buttons); pinching and the dial
+    /// set it directly.
+    func setZoom(_ zoom: CGFloat, animated: Bool) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            let clamped = Self.deviceZoomFactor(forDisplayZoom: zoom, scale: Self.zoomScale(for: device), on: device)
             if animated {
                 device.ramp(toVideoZoomFactor: clamped, withRate: 6)
             } else {

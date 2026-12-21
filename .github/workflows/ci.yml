@@ -48,6 +48,8 @@ jobs:
       - name: Build & test (simulator)
         run: |
           set +e
+          # Rendering tests save PNGs here for design review.
+          export TEST_RUNNER_SNAPSHOT_DIR="$PWD/snapshots"
           xcodebuild test \
             -project Teleprompter.xcodeproj \
             -scheme Teleprompter \
@@ -89,4 +91,12 @@ jobs:
             build-sim.log
             build-device.log
             TestResults.xcresult
+          if-no-files-found: ignore
+
+      - name: Upload rendered artwork
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snapshots
+          path: snapshots
           if-no-files-found: ignore

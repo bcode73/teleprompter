@@ -85,14 +85,14 @@ struct LookPickerView: View {
     private var hasLook: Bool { looks.resolve(selection) != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        // Kept compact so most of the picture stays visible above it.
+        VStack(alignment: .leading, spacing: 6) {
             header
             categoryTabs
             thumbnailRow
             intensityRow
-            actionRow
         }
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, Theme.Spacing.xs)
         .task {
             if !hasChosenCategory {
                 category = initialCategory
@@ -161,14 +161,10 @@ struct LookPickerView: View {
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Look")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(looks.title(for: selection))
-                    .font(.headline)
-                    .lineLimit(1)
-            }
+            Text(looks.title(for: selection))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .accessibilityLabel("Look: \(looks.title(for: selection))")
             if case .preset(let id) = selection.source, let preset = PresetCatalog.preset(withID: id) {
                 Button {
                     looks.toggleFavorite(preset)
@@ -187,7 +183,7 @@ struct LookPickerView: View {
                     Label("Compare", systemImage: "rectangle.split.2x1")
                         .labelStyle(.iconOnly)
                 }
-                .buttonStyle(GlassCircleButtonStyle(diameter: 36, isActive: isComparing))
+                .buttonStyle(GlassCircleButtonStyle(diameter: 30, isActive: isComparing))
                 .disabled(!hasLook)
                 .accessibilityLabel("Compare before and after")
                 .accessibilityValue(isComparing ? "On" : "Off")
@@ -242,9 +238,9 @@ struct LookPickerView: View {
                                 ProBadge()
                             }
                         }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                         .foregroundStyle(category == item ? Color.black : Color.primary)
                         .background(category == item ? Color.white : Color.white.opacity(0.12), in: Capsule())
                     }
@@ -259,7 +255,7 @@ struct LookPickerView: View {
     private var thumbnailRow: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Theme.Spacing.s) {
+                LazyHStack(alignment: .top, spacing: Theme.Spacing.xs) {
                     LookThumbnailCell(
                         title: "Original",
                         image: thumbnails.images[.original],
@@ -286,7 +282,7 @@ struct LookPickerView: View {
                 }
                 .padding(.horizontal, Theme.Spacing.m)
             }
-            .frame(height: 118)
+            .frame(height: 74)
             .onAppear {
                 if let id = selectedCellID { proxy.scrollTo(id, anchor: .center) }
             }
@@ -426,17 +422,19 @@ struct LookPickerView: View {
                 lockedFeature = .lutImport
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                    .frame(width: 64, height: 84)
+                    .frame(width: 54, height: 54)
                     .overlay {
                         Image(systemName: "plus")
                             .font(.title3.weight(.semibold))
                     }
                 Text("Import .cube")
                     .font(.caption2.weight(.medium))
-                    .frame(width: 72, height: 26, alignment: .top)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 60, height: 14, alignment: .top)
                     .foregroundStyle(.secondary)
             }
         }
@@ -479,10 +477,13 @@ struct LookPickerView: View {
         .id("lut-" + lut.id.uuidString)
     }
 
+    /// Intensity with the look's actions beside it, on one line.
     private var intensityRow: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Text("Intensity")
-                .font(.subheadline.weight(.medium))
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "circle.lefthalf.filled")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Slider(
                 value: Binding(
                     get: { selection.intensity },
@@ -498,15 +499,16 @@ struct LookPickerView: View {
             .accessibilityLabel("Intensity")
             .accessibilityValue("\(Int((selection.intensity * 100).rounded())) percent")
             Text("\(Int((selection.intensity * 100).rounded()))%")
-                .font(.subheadline.monospacedDigit())
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
+                .frame(width: 36, alignment: .trailing)
+            actionButtons
         }
         .padding(.horizontal, Theme.Spacing.m)
     }
 
-    private var actionRow: some View {
-        HStack(spacing: Theme.Spacing.xs) {
+    private var actionButtons: some View {
+        HStack(spacing: 6) {
             Button {
                 if access.isAvailable(.advancedLookControls) {
                     showsAdjustments = true
@@ -514,11 +516,9 @@ struct LookPickerView: View {
                     lockedFeature = .advancedLookControls
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Label("Adjust", systemImage: "slider.horizontal.3")
-                    if access.showsProBadges && !access.isAvailable(.advancedLookControls) { ProBadge() }
-                }
+                LookActionIcon(symbol: "slider.horizontal.3", isLocked: access.showsProBadges && !access.isAvailable(.advancedLookControls))
             }
+            .accessibilityLabel("Adjust")
 
             if case .custom(let id) = selection.source,
                !selection.adjustments.isZero || selection.intensity != library.customPreset(withID: id)?.intensity,
@@ -538,8 +538,9 @@ struct LookPickerView: View {
                     }
                     .disabled(!library.canSaveMoreCustomPresets)
                 } label: {
-                    Label("Save Look", systemImage: "square.and.arrow.down")
+                    LookActionIcon(symbol: "square.and.arrow.down", isLocked: false)
                 }
+                .accessibilityLabel("Save Look")
             } else {
                 Button {
                     if access.isAvailable(.customPresets) {
@@ -549,30 +550,25 @@ struct LookPickerView: View {
                         lockedFeature = .customPresets
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Label("Save Look", systemImage: "square.and.arrow.down")
-                        if access.showsProBadges && !access.isAvailable(.customPresets) { ProBadge() }
-                    }
+                    LookActionIcon(symbol: "square.and.arrow.down", isLocked: access.showsProBadges && !access.isAvailable(.customPresets))
                 }
                 .disabled(!hasLook || !library.canSaveMoreCustomPresets)
+                .accessibilityLabel("Save Look")
             }
 
-            Spacer(minLength: 0)
-
-            Button("Reset") {
+            Button {
                 var reset = selection
                 reset.intensity = defaultIntensity
                 reset.adjustments = LookAdjustments()
                 onChange(reset)
+            } label: {
+                LookActionIcon(symbol: "arrow.uturn.backward", isLocked: false)
             }
             .disabled(selection.intensity == defaultIntensity && selection.adjustments.isZero)
+            .accessibilityLabel("Reset")
             .accessibilityHint("Resets intensity and adjustments")
         }
-        .font(.subheadline.weight(.medium))
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .padding(.horizontal, Theme.Spacing.m)
+        .buttonStyle(.plain)
     }
 
     // MARK: - Actions
@@ -664,7 +660,7 @@ struct LookThumbnailCell: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
                     Group {
                         if let image {
@@ -677,11 +673,11 @@ struct LookThumbnailCell: View {
                                 .overlay { ProgressView().controlSize(.small) }
                         }
                     }
-                    .frame(width: 64, height: 84)
+                    .frame(width: 54, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                            .strokeBorder(isSelected ? Color.white : Color.white.opacity(0.15), lineWidth: isSelected ? 2.5 : 1)
+                            .strokeBorder(isSelected ? Color.white : Color.white.opacity(0.15), lineWidth: isSelected ? 2 : 1)
                     }
 
                     if isLocked {
@@ -703,8 +699,9 @@ struct LookThumbnailCell: View {
                 Text(title)
                     .font(.caption2.weight(isSelected ? .bold : .medium))
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .frame(width: 72, height: 26, alignment: .top)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 60, height: 14, alignment: .top)
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             }
         }
@@ -713,6 +710,33 @@ struct LookThumbnailCell: View {
         .accessibilityLabel(title)
         .accessibilityValue(isLocked ? "Pro" : "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A small round icon for the look panel's actions.
+private struct LookActionIcon: View {
+    let symbol: String
+    let isLocked: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Color.white.opacity(0.14), in: Circle())
+            .overlay(alignment: .topTrailing) {
+                if isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(3)
+                        .background(Color.yellow, in: Circle())
+                        .offset(x: 3, y: -3)
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.35)
+            .contentShape(Circle())
     }
 }
 

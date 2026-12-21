@@ -6,8 +6,10 @@ import TeleprompterCore
 ///
 /// The camera preview fills the screen; the teleprompter sits at the top,
 /// close to the front camera, so your eyes stay near the lens. Controls sit
-/// at the bottom and fade away while recording (tap the screen to bring them
-/// back). Nothing drawn here is part of the recorded video.
+/// at the bottom. With Clean Screen on, everything but the script leaves the
+/// screen as soon as recording starts; a tap brings the controls back for a
+/// few seconds. Tap to focus, the exposure strip, the grid, level and frame
+/// guides are shown between takes. Nothing drawn here is part of the video.
 struct RecordingStudioView: View {
     @State private var model: StudioViewModel
 
@@ -25,6 +27,7 @@ struct RecordingStudioView: View {
     @State private var isClosing = false
     @State private var reviewItem: RecordingItem?
     @State private var showsLooks = false
+    @State private var showsExposure = false
     @State private var lockedFeature: PremiumFeature?
     /// Height of the controls at the bottom, so a prompter placed at the
     /// bottom sits above them.
@@ -43,10 +46,8 @@ struct RecordingStudioView: View {
             let prompterHeight = visiblePrompterHeight(in: proxy.size, isLandscape: isLandscape)
 
             ZStack(alignment: .top) {
-                backdrop
+                backdrop(isLandscape: isLandscape)
                     .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture { revealControls() }
 
                 if model.showsPrompter {
                     prompter(height: prompterHeight, in: proxy)
@@ -63,9 +64,11 @@ struct RecordingStudioView: View {
 
                 VStack(spacing: Theme.Spacing.s) {
                     Spacer(minLength: 0)
-                    noticeBanner
+                    if !controlsHidden || model.notice?.kind == .error {
+                        noticeBanner
+                    }
                     voiceProblemBanner
-                    if model.isRecording {
+                    if model.isRecording, !controlsHidden {
                         RecordingTimerPill(model: model)
                             .onTapGesture { revealControls() }
                     }
@@ -73,7 +76,26 @@ struct RecordingStudioView: View {
                         looksPanel
                             .transition(.move(edge: .bottom).combined(with: .opacity))
                     } else if !controlsHidden {
+                        if showsExposure, model.canAdjustExposure {
+                            exposureStrip
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
                         if showsCamera, model.cameraState == .running {
+                            if model.activeFormat?.canZoom == true {
+                                ZoomControl(
+                                    scale: model.zoomScale,
+                                    zoom: Double(model.zoomFactor),
+                                    onSelect: { value in
+                                        lastInteraction = .now
+                                        model.setZoom(CGFloat(value), animated: true)
+                                    },
+                                    onDrag: { value in
+                                        lastInteraction = .now
+                                        model.setZoom(CGFloat(value), animated: false)
+                                    }
+                                )
+                                .transition(.opacity)
+                            }
                             captureChips
                                 .transition(.opacity)
                         }
@@ -93,6 +115,7 @@ struct RecordingStudioView: View {
                 .padding(.bottom, Theme.Spacing.xs)
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: controlsHidden)
                 .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsLooks)
+                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: showsExposure)
                 .animation(.easeInOut(duration: 0.25), value: model.notice)
             }
         }
@@ -104,6 +127,9 @@ struct RecordingStudioView: View {
         .interactiveDismissDisabled(true)
         .task { await model.start() }
         .task(id: autoHideKey) { await autoHideControls() }
+        .onChange(of: levelIsActive, initial: true) { _, active in
+            model.level.setActive(active)
+        }
         .onChange(of: scenePhase) { _, phase in
             model.scenePhaseChanged(to: phase)
         }
@@ -117,9 +143,17 @@ struct RecordingStudioView: View {
                 model.prompter.setWordsPerMinute(value)
             }
         }
-        .onChange(of: model.recordingState) { _, state in
-            if state != .recording { controlsHidden = false }
-            if state != .idle { showsLooks = false }
+        .onChange(of: model.recordingState) { old, state in
+            if state != .idle {
+                showsLooks = false
+                showsExposure = false
+            }
+            if state == .recording, old != .paused, hidesControlsWhileRecording {
+                // A clean screen from the first frame: only the script stays.
+                controlsHidden = true
+            } else if state != .recording {
+                controlsHidden = false
+            }
             lastInteraction = .now
         }
         .confirmationDialog("Stop recording?", isPresented: $confirmsExit, titleVisibility: .visible) {
@@ -145,7 +179,8 @@ struct RecordingStudioView: View {
     /// them. Not changed while recording, so the text never jumps.
     private func updateControlsHeight(_ panelHeight: CGFloat) {
         guard !model.isRecording, panelHeight > 0 else { return }
-        let chips: CGFloat = showsCamera ? 32 + Theme.Spacing.s : 0
+        let zoomRow: CGFloat = model.activeFormat?.canZoom == true ? 62 + Theme.Spacing.s : 0
+        let chips: CGFloat = showsCamera ? 32 + Theme.Spacing.s + zoomRow : 0
         controlsHeight = panelHeight + chips + Theme.Spacing.s + Theme.Spacing.xs
     }
 
@@ -194,26 +229,75 @@ struct RecordingStudioView: View {
         return (size.height * fraction).rounded()
     }
 
+    /// The level runs only while it's on screen.
+    private var levelIsActive: Bool {
+        showsCamera && model.framing.showsLevel && model.cameraState == .running && !model.isRecording
+    }
+
     @ViewBuilder
-    private var backdrop: some View {
+    private func backdrop(isLandscape: Bool) -> some View {
         if let camera = model.camera {
-            GradedPreviewView(renderer: camera.preview) { layer in
-                model.previewLayerReady(layer)
-            }
-            .overlay {
-                if model.isComparing {
-                    CompareDivider()
+            GeometryReader { geometry in
+                GradedPreviewView(renderer: camera.preview) { layer in
+                    model.previewLayerReady(layer)
+                }
+                .overlay {
+                    framingOverlays(isLandscape: isLandscape)
                         .allowsHitTesting(false)
                 }
+                .contentShape(Rectangle())
+                .gesture(
+                    SpatialTapGesture()
+                        .onEnded { value in
+                            previewTapped(at: value.location, size: geometry.size)
+                        }
+                )
+                .simultaneousGesture(
+                    MagnifyGesture()
+                        .onChanged { value in model.pinchChanged(by: value.magnification) }
+                        .onEnded { _ in model.pinchEnded() }
+                )
+                .accessibilityHint(model.canFocus ? "Tap to focus. Pinch to zoom." : "")
             }
-            .gesture(
-                MagnifyGesture()
-                    .onChanged { value in model.pinchChanged(by: value.magnification) }
-                    .onEnded { _ in model.pinchEnded() }
-            )
         } else {
             Color(settings.backgroundColor)
+                .contentShape(Rectangle())
+                .onTapGesture { revealControls() }
         }
+    }
+
+    /// Grid, frame guide, level and focus square. None of it is recorded,
+    /// and all of it leaves the screen while recording.
+    @ViewBuilder
+    private func framingOverlays(isLandscape: Bool) -> some View {
+        if model.isComparing {
+            CompareDivider()
+        }
+        if showsCamera, !model.isRecording, model.cameraState == .running {
+            let framing = model.framing
+            VideoFrameGuides(
+                guide: framing.frameGuide,
+                showsGrid: framing.showsGrid,
+                videoAspect: model.videoAspect(isLandscape: isLandscape)
+            )
+            if framing.showsLevel {
+                LevelIndicator(level: model.level.reading)
+            }
+            if let mark = model.focusMark {
+                FocusSquare()
+                    .position(mark.location)
+                    .id(mark.id)
+            }
+        }
+    }
+
+    private func previewTapped(at point: CGPoint, size: CGSize) {
+        if model.isRecording || controlsHidden || !model.canFocus {
+            revealControls()
+            return
+        }
+        lastInteraction = .now
+        model.focus(atViewPoint: point, viewSize: size)
     }
 
     // MARK: - Overlays
@@ -484,11 +568,24 @@ struct RecordingStudioView: View {
         .frame(maxWidth: 780)
     }
 
-    /// Quality, current look and zoom, just above the controls.
+    /// Quality, exposure, framing, current look and zoom, just above the
+    /// controls.
     private var captureChips: some View {
         HStack(spacing: Theme.Spacing.xs) {
             if !model.isRecording {
                 qualityMenu
+                Button {
+                    lastInteraction = .now
+                    showsExposure.toggle()
+                } label: {
+                    Label(Self.exposureLabel(model.exposureBias), systemImage: "plusminus.circle")
+                        .monospacedDigit()
+                }
+                .buttonStyle(StudioChipStyle(isActive: showsExposure || model.exposureBias != 0))
+                .disabled(!model.canAdjustExposure)
+                .accessibilityLabel("Exposure")
+                .accessibilityValue(Self.exposureLabel(model.exposureBias))
+                frameMenu
                 if model.hasActiveLook {
                     Button {
                         showsLooks = true
@@ -501,21 +598,79 @@ struct RecordingStudioView: View {
                     .accessibilityLabel("Look: \(model.lookTitle)")
                 }
             }
-            if model.activeFormat?.canZoom == true {
-                Button {
-                    lastInteraction = .now
-                    model.toggleZoom()
-                } label: {
-                    Text(CameraLabels.zoom(model.zoomFactor))
-                        .monospacedDigit()
-                }
-                .buttonStyle(StudioChipStyle(isActive: model.zoomFactor > model.zoomRange.lowerBound + 0.01))
-                .accessibilityLabel("Zoom")
-                .accessibilityValue(CameraLabels.zoom(model.zoomFactor))
-                .accessibilityHint("Switches between 1× and 2×. Pinch the preview to zoom freely.")
-            }
         }
         .padding(.horizontal, Theme.Spacing.m)
+    }
+
+    private var frameMenu: some View {
+        let framing = model.framing
+        let isActive = framing.showsGrid || framing.showsLevel || framing.frameGuide != .off
+        return Menu {
+            Toggle(isOn: Binding(get: { framing.showsGrid }, set: { model.setShowsGrid($0) })) {
+                Label("Grid", systemImage: "grid")
+            }
+            Toggle(isOn: Binding(get: { framing.showsLevel }, set: { model.setShowsLevel($0) })) {
+                Label("Level", systemImage: "level")
+            }
+            Picker("Frame Guide", selection: Binding(get: { framing.frameGuide }, set: { model.setFrameGuide($0) })) {
+                ForEach(VideoFrameGuide.allCases, id: \.self) { guide in
+                    Text(guide.title).tag(guide)
+                }
+            }
+            .pickerStyle(.menu)
+            Text("Guides help you frame. They are never part of the video.")
+        } label: {
+            Label("Frame", systemImage: "viewfinder")
+        }
+        .menuStyle(.button)
+        .buttonStyle(StudioChipStyle(isActive: isActive))
+        .accessibilityLabel("Framing guides")
+    }
+
+    private var exposureStrip: some View {
+        let range = model.exposureBiasRange
+        let lower = Double(max(range.lowerBound, -3))
+        let upper = Double(min(range.upperBound, 3))
+        return HStack(spacing: Theme.Spacing.s) {
+            Image(systemName: "sun.min")
+                .accessibilityHidden(true)
+            Slider(
+                value: Binding(
+                    get: { Double(model.exposureBias) },
+                    set: {
+                        lastInteraction = .now
+                        model.setExposureBias(Float(($0 * 10).rounded() / 10))
+                    }
+                ),
+                in: lower...max(lower + 0.1, upper)
+            )
+            .tint(.yellow)
+            .accessibilityLabel("Exposure")
+            .accessibilityValue(Self.exposureLabel(model.exposureBias))
+            Image(systemName: "sun.max.fill")
+                .accessibilityHidden(true)
+            Text(Self.exposureLabel(model.exposureBias))
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .frame(width: 40)
+            Button("Reset") {
+                model.setExposureBias(0)
+            }
+            .font(.footnote.weight(.semibold))
+            .disabled(model.exposureBias == 0)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, Theme.Spacing.m)
+        .padding(.vertical, Theme.Spacing.xs)
+        .background(.ultraThinMaterial, in: Capsule())
+        .padding(.horizontal, Theme.Spacing.m)
+        .frame(maxWidth: 520)
+    }
+
+    private static func exposureLabel(_ bias: Float) -> String {
+        let value = (bias * 10).rounded() / 10
+        if value == 0 { return "±0" }
+        return String(format: "%+.1f", value)
     }
 
     private var qualityMenu: some View {

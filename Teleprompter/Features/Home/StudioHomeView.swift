@@ -53,7 +53,23 @@ struct StudioHomeView: View {
             .padding(.horizontal, Theme.Spacing.l)
             .padding(.bottom, Theme.Spacing.xxl)
         }
-        .background(Color(uiColor: .systemGroupedBackground))
+        .background {
+            ZStack(alignment: .top) {
+                Color.black
+                // A faint warm glow behind the header, like light spill.
+                RadialGradient(
+                    colors: [Color(red: 0.55, green: 0.28, blue: 0.12).opacity(0.35), .clear],
+                    center: .top,
+                    startRadius: 10,
+                    endRadius: 420
+                )
+                .frame(height: 420)
+            }
+            .ignoresSafeArea()
+        }
+        // The studio is always dark, like a camera, whatever the app's
+        // appearance setting.
+        .environment(\.colorScheme, .dark)
         .navigationTitle(Branding.appName)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
@@ -75,12 +91,15 @@ struct StudioHomeView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            Text(Branding.appName)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .textCase(.uppercase)
+            Text(Branding.appName.uppercased())
+                .font(.system(size: 12, weight: .bold, design: .monospaced))
+                .tracking(4)
+                .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.42))
             Text(greeting)
-                .font(.largeTitle.bold())
+                .font(.system(size: 34, weight: .bold, design: .serif))
+            Text("What are we shooting today?")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
         .padding(.top, Theme.Spacing.l)
         .accessibilityElement(children: .combine)
@@ -91,9 +110,11 @@ struct StudioHomeView: View {
             CaptureTile(
                 title: "Photo",
                 subtitle: "Cinematic looks, live",
-                systemImage: "camera.aperture",
-                colors: [Color(red: 0.95, green: 0.55, blue: 0.2), Color(red: 0.55, green: 0.18, blue: 0.35)],
-                height: 150
+                scene: .night,
+                height: 210,
+                readoutLeading: "ƒ1.8  1/125  ISO 200",
+                readoutTrailing: "4:3  HEIF",
+                showsRec: false
             ) {
                 openPhotoCamera()
             }
@@ -101,18 +122,23 @@ struct StudioHomeView: View {
                 CaptureTile(
                     title: "Video",
                     subtitle: "Record with a look",
-                    systemImage: "video.fill",
-                    colors: [Theme.recordRed, Color(red: 0.45, green: 0.08, blue: 0.12)],
-                    height: 130
+                    scene: .goldenHour,
+                    height: 180,
+                    readoutLeading: "REC",
+                    readoutTrailing: "4K  24",
+                    showsRec: true
                 ) {
                     openVideoCamera()
                 }
                 CaptureTile(
                     title: "Prompter",
                     subtitle: "Read on camera",
-                    systemImage: "text.viewfinder",
-                    colors: [Color.accentColor, Color.accentColor.opacity(0.55)],
-                    height: 130
+                    scene: .stage,
+                    height: 180,
+                    readoutLeading: "140 WPM",
+                    readoutTrailing: "",
+                    showsRec: false,
+                    showsScript: true
                 ) {
                     selectedTab = .prompter
                 }
@@ -122,26 +148,33 @@ struct StudioHomeView: View {
 
     private var looksCard: some View {
         NavigationLink(value: StudioRoute.looks) {
-            HStack(spacing: Theme.Spacing.m) {
-                Image(systemName: "camera.filters")
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 44, height: 44)
-                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Looks")
-                        .font(.headline)
-                    Text("Photo: \(looks.title(for: preferences.preferences.photo.look)) · Video: \(looks.title(for: preferences.preferences.look))")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Looks")
+                            .font(.headline)
+                        Text("Photo: \(looks.title(for: preferences.preferences.photo.look)) · Video: \(looks.title(for: preferences.preferences.look))")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tertiary)
+                HStack(spacing: Theme.Spacing.xs) {
+                    ForEach(LookSample.all) { sample in
+                        LookSampleFrame(sample: sample)
+                    }
+                }
             }
-            .card()
+            .padding(Theme.Spacing.m)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.08))
+            }
         }
         .buttonStyle(.plain)
     }
@@ -191,16 +224,14 @@ struct StudioHomeView: View {
 
             if recentItems.isEmpty {
                 VStack(spacing: Theme.Spacing.s) {
-                    Image(systemName: "photo.stack")
-                        .font(.largeTitle)
-                        .foregroundStyle(.tertiary)
-                    Text("Photos and videos you make appear here.")
+                    FilmStripPlaceholder()
+                        .frame(height: 92)
+                    Text("Your first shot lands here.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, Theme.Spacing.xl)
-                .card()
+                .padding(.vertical, Theme.Spacing.m)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: Theme.Spacing.xs) {
@@ -284,52 +315,185 @@ enum StudioRoute: Hashable {
     case looks
 }
 
-/// A large, tappable entry to one of the cameras or the prompter.
-private struct CaptureTile: View {
+/// A large, tappable entry to one of the cameras or the prompter, drawn
+/// like a frame seen through a cinema camera.
+struct CaptureTile: View {
     let title: String
     let subtitle: String
-    let systemImage: String
-    let colors: [Color]
+    let scene: CinematicScene
     let height: CGFloat
+    let readoutLeading: String
+    let readoutTrailing: String
+    let showsRec: Bool
+    var showsScript = false
     let action: () -> Void
 
     @State private var taps = 0
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+    }
 
     var body: some View {
         Button {
             taps += 1
             action()
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 28, weight: .semibold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Text(title)
-                    .font(.title2.bold())
-                Text(subtitle)
-                    .font(.subheadline)
-                    .opacity(0.85)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            ZStack(alignment: .bottomLeading) {
+                CinematicBackdrop(scene: scene)
+                if showsScript {
+                    ScriptLines()
+                        .padding(.horizontal, Theme.Spacing.m)
+                        .padding(.top, 34)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                }
+                LetterboxBars(height: 8)
+                ViewfinderCorners(inset: 16, length: 12)
+                    .opacity(0.8)
+                // Readout along the top.
+                HStack(spacing: 6) {
+                    if showsRec { RecDot() }
+                    HUDText(text: readoutLeading)
+                    Spacer(minLength: 4)
+                    HUDText(text: readoutTrailing)
+                }
+                .padding(.horizontal, 22)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 18)
+                // Title over a dark fade at the bottom.
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 24, weight: .bold, design: .serif))
+                    Text(subtitle)
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 22)
+                .padding(.bottom, 20)
             }
-            .foregroundStyle(.white)
-            .padding(Theme.Spacing.m)
-            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
-            .background(
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
+            .contentShape(shape)
         }
         .buttonStyle(TilePressStyle())
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityHint(subtitle)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A few prompter lines, the current one bright, on the Prompter tile.
+struct ScriptLines: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Hey, welcome back")
+                .opacity(0.35)
+            Text("to the channel.")
+                .opacity(0.35)
+            Text("Today I'm showing you")
+                .foregroundStyle(.white)
+            Text("how I light a scene")
+                .opacity(0.55)
+        }
+        .font(.system(size: 13, weight: .semibold, design: .rounded))
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .accessibilityHidden(true)
+    }
+}
+
+/// One look shown on a sample frame.
+struct LookSample: Identifiable {
+    let id: String
+    let name: String
+    let scene: CinematicScene
+    let saturation: Double
+    let tint: Color
+    let contrast: Double
+
+    static let all: [LookSample] = [
+        LookSample(id: "teal", name: "Teal & Orange", scene: .night, saturation: 1.2, tint: Color(red: 0.2, green: 0.6, blue: 0.7), contrast: 1.15),
+        LookSample(id: "golden", name: "Golden", scene: .goldenHour, saturation: 1.1, tint: Color(red: 1.0, green: 0.7, blue: 0.3), contrast: 1.05),
+        LookSample(id: "noir", name: "Noir", scene: .night, saturation: 0, tint: .clear, contrast: 1.35),
+        LookSample(id: "faded", name: "Faded Film", scene: .goldenHour, saturation: 0.6, tint: Color(red: 0.6, green: 0.7, blue: 0.65), contrast: 0.85)
+    ]
+}
+
+struct LookSampleFrame: View {
+    let sample: LookSample
+
+    var body: some View {
+        VStack(spacing: 4) {
+            CinematicBackdrop(scene: sample.scene)
+                .saturation(sample.saturation)
+                .contrast(sample.contrast)
+                .overlay { sample.tint.opacity(0.18).blendMode(.softLight) }
+                .frame(height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(sample.name)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Three empty film frames, shown before anything is recorded.
+struct FilmStripPlaceholder: View {
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.08))
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 14)
+            }
+        }
+        .padding(.horizontal, 6)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay { sprockets }
+        .accessibilityHidden(true)
+    }
+
+    private var sprockets: some View {
+        VStack {
+            holes
+            Spacer()
+            holes
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var holes: some View {
+        HStack(spacing: 10) {
+            ForEach(0..<14, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(Color.white.opacity(0.12))
+                    .frame(width: 7, height: 5)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 }
 
 /// Shrinks a tile slightly while it's held.
-private struct TilePressStyle: ButtonStyle {
+struct TilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

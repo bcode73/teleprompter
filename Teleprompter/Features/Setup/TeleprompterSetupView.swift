@@ -344,7 +344,7 @@ struct TeleprompterSetupView: View {
 
     private func refreshCameraOptions() {
         let position = preferences.recording.camera
-        hasCamera = CameraService.device(for: position) != nil || CameraService.device(for: position.toggled) != nil
+        hasCamera = !CameraService.devices(for: position).isEmpty || !CameraService.devices(for: position.toggled).isEmpty
         supportedFormats = CameraService.supportedOptions(for: position)
     }
 

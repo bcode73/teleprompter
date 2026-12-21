@@ -29,10 +29,9 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         var supportsFocusPoint = false
         var supportsExposurePoint = false
         var exposureBiasRange: ClosedRange<Float> = 0...0
-        /// Zoom factors as shown to the user (1 = the main wide lens).
-        var displayZoomRange: ClosedRange<CGFloat> = 1...1
-        /// Lens switch points shown as zoom buttons (e.g. 0.5, 1, 2, 3).
-        var zoomPresets: [CGFloat] = [1]
+        /// Zoom as shown to the user (1 = the main wide lens), with the lens
+        /// buttons (e.g. 0.5, 1, 2, 3) and the dial's marks.
+        var zoomScale: ZoomScale = .fixed
         var maxPhotoDimensions = CMVideoDimensions(width: 0, height: 0)
 
         var megapixels: Int {
@@ -43,7 +42,7 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
             lhs.device === rhs.device && lhs.position == rhs.position && lhs.formats == rhs.formats && lhs.flashModes == rhs.flashModes
                 && lhs.supportsCustomWhiteBalance == rhs.supportsCustomWhiteBalance
                 && lhs.supportsFocusPoint == rhs.supportsFocusPoint && lhs.exposureBiasRange == rhs.exposureBiasRange
-                && lhs.displayZoomRange == rhs.displayZoomRange && lhs.zoomPresets == rhs.zoomPresets
+                && lhs.zoomScale == rhs.zoomScale
                 && lhs.maxPhotoDimensions.width == rhs.maxPhotoDimensions.width
                 && lhs.maxPhotoDimensions.height == rhs.maxPhotoDimensions.height
         }
@@ -99,9 +98,9 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
 
     // sessionQueue state
     private var input: AVCaptureDeviceInput?
-    /// Display zoom = device zoom factor ÷ this (2 on cameras with an
-    /// ultra-wide lens, where the device's 1× is the ultra-wide).
-    private var zoomDisplayDivisor: CGFloat = 1
+    /// Maps the zoom the user sees to the device's zoom factor (on cameras
+    /// with an ultra wide lens the device's 1x is the ultra wide).
+    private var zoomScale: ZoomScale = .fixed
     private var inProgress: [Int64: PhotoCaptureDelegate] = [:]
     private var proRAWEnabled = false
 
@@ -247,8 +246,9 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         device.isSubjectAreaChangeMonitoringEnabled = true
         device.setExposureTargetBias(0, completionHandler: nil)
         // Start at the main lens (1×).
-        zoomDisplayDivisor = Self.zoomDisplayDivisor(for: device)
-        let startZoom = min(max(zoomDisplayDivisor, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
+        let scale = Self.zoomScale(for: device)
+        zoomScale = scale
+        let startZoom = min(max(CGFloat(scale.deviceFactor(forDisplayZoom: 1)), device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
         device.videoZoomFactor = startZoom
         device.unlockForConfiguration()
 
@@ -261,13 +261,14 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         return capabilities(for: device, position: position)
     }
 
-    private static func zoomDisplayDivisor(for device: AVCaptureDevice) -> CGFloat {
-        switch device.deviceType {
-        case .builtInTripleCamera, .builtInDualWideCamera:
-            return device.virtualDeviceSwitchOverVideoZoomFactors.first.map { CGFloat(truncating: $0) } ?? 2
-        default:
-            return 1
-        }
+    static func zoomScale(for device: AVCaptureDevice) -> ZoomScale {
+        let startsAtUltraWide = device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera
+        return ZoomScale.camera(
+            deviceMinimum: Double(device.minAvailableVideoZoomFactor),
+            deviceMaximum: Double(device.maxAvailableVideoZoomFactor),
+            lensSwitchOvers: device.virtualDeviceSwitchOverVideoZoomFactors.map(\.doubleValue),
+            startsAtUltraWide: startsAtUltraWide
+        )
     }
 
     private func capabilities(for device: AVCaptureDevice, position: CameraPositionOption) -> Capabilities {
@@ -290,14 +291,7 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
         caps.supportsFocusPoint = device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus)
         caps.supportsExposurePoint = device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose)
         caps.exposureBiasRange = max(device.minExposureTargetBias, -3)...min(device.maxExposureTargetBias, 3)
-        let divisor = zoomDisplayDivisor
-        let minZoom = device.minAvailableVideoZoomFactor / divisor
-        let maxZoom = min(device.maxAvailableVideoZoomFactor, 10 * divisor) / divisor
-        caps.displayZoomRange = minZoom...max(minZoom, maxZoom)
-        var presets: [CGFloat] = [minZoom]
-        presets += device.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat(truncating: $0) / divisor }
-        if presets.count == 1, maxZoom >= 2 { presets.append(2) }
-        caps.zoomPresets = Array(Set(presets.map { ($0 * 10).rounded() / 10 })).sorted().filter { $0 <= maxZoom + 0.01 }
+        caps.zoomScale = zoomScale
         caps.maxPhotoDimensions = photoOutput.maxPhotoDimensions
         return caps
     }
@@ -328,8 +322,8 @@ final class PhotoCameraService: NSObject, @unchecked Sendable {
     func setDisplayZoom(_ zoom: CGFloat, animated: Bool) {
         sessionQueue.async {
             guard let device = self.input?.device, (try? device.lockForConfiguration()) != nil else { return }
-            let factor = min(max(zoom * self.zoomDisplayDivisor, device.minAvailableVideoZoomFactor),
-                             min(device.maxAvailableVideoZoomFactor, 10 * self.zoomDisplayDivisor))
+            let wanted = CGFloat(self.zoomScale.deviceFactor(forDisplayZoom: Double(zoom)))
+            let factor = min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
             if animated {
                 device.ramp(toVideoZoomFactor: factor, withRate: 8)
             } else {

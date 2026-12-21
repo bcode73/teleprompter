@@ -66,7 +66,6 @@ struct PhotoCameraView: View {
         }
         .sensoryFeedback(.impact(weight: .medium), trigger: model.shutterCount)
         .sensoryFeedback(.impact(weight: .light), trigger: model.countdown)
-        .sensoryFeedback(.selection, trigger: model.nearestZoomPreset)
         .sensoryFeedback(.selection, trigger: model.level?.isLevel == true) { _, isLevel in isLevel }
         .fullScreenCover(item: $viewedPhoto) { item in
             NavigationStack {
@@ -300,7 +299,7 @@ struct PhotoCameraView: View {
             }
 
             if settings.showsLevel {
-                LevelIndicator(model: model)
+                LevelIndicator(level: model.level)
                     .allowsHitTesting(false)
             }
 
@@ -507,37 +506,15 @@ struct PhotoCameraView: View {
     @ViewBuilder
     private func zoomButtons(isLandscape: Bool) -> some View {
         if model.canZoom {
-            let layout = isLandscape
-                ? AnyLayout(VStackLayout(spacing: Theme.Spacing.xxs))
-                : AnyLayout(HStackLayout(spacing: Theme.Spacing.xxs))
-            layout {
-                ForEach(model.capabilities.zoomPresets, id: \.self) { preset in
-                    let isNearest = model.nearestZoomPreset == preset
-                    Button {
-                        model.setZoom(preset, animated: true)
-                    } label: {
-                        Text(isNearest ? CameraLabels.zoom(model.zoom) : Self.shortZoom(preset))
-                            .font(.system(size: isNearest ? 13 : 11, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundStyle(isNearest ? Color.yellow : Color.white)
-                            .frame(width: 38, height: 38)
-                            .background(Circle().fill(Color.black.opacity(isNearest ? 0.55 : 0.35)))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Zoom \(CameraLabels.zoom(preset))")
-                    .accessibilityAddTraits(isNearest ? .isSelected : [])
-                }
-            }
-            .padding(Theme.Spacing.xxs)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            ZoomControl(
+                scale: model.capabilities.zoomScale,
+                zoom: Double(model.zoom),
+                axis: isLandscape ? .vertical : .horizontal,
+                onSelect: { model.setZoom(CGFloat($0), animated: true) },
+                onDrag: { model.setZoom(CGFloat($0), animated: false) }
+            )
             .disabled(!isRunning)
         }
-    }
-
-    private static func shortZoom(_ value: CGFloat) -> String {
-        let label = CameraLabels.zoom(value)
-        return label.hasPrefix("0.") ? String(label.dropFirst().dropLast()) : String(label.dropLast())
     }
 
     private func chipButtons(isLandscape: Bool) -> some View {
@@ -686,23 +663,6 @@ private struct ShutterPressStyle: ButtonStyle {
     }
 }
 
-/// The yellow square where the camera is focusing.
-private struct FocusSquare: View {
-    @State private var appeared = false
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 4, style: .continuous)
-            .strokeBorder(Color.yellow, lineWidth: 1.5)
-            .frame(width: 76, height: 76)
-            .scaleEffect(appeared ? 1 : 1.35)
-            .opacity(appeared ? 1 : 0)
-            .onAppear {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { appeared = true }
-            }
-            .accessibilityHidden(true)
-    }
-}
-
 /// Darkens what falls outside the chosen frame shape and draws the
 /// rule-of-thirds grid inside it.
 struct FrameGuides: View {
@@ -760,32 +720,5 @@ struct FrameGuides: View {
             ? CGSize(width: cropLong, height: cropShort)
             : CGSize(width: cropShort, height: cropLong)
         return CGRect(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2, width: size.width, height: size.height)
-    }
-}
-
-/// A horizon line that turns yellow when the camera is level. Shown only
-/// when within 20° of level, like a spirit level.
-private struct LevelIndicator: View {
-    let model: PhotoCameraModel
-
-    var body: some View {
-        if let level = model.level, abs(level.tilt) <= 20 {
-            let colour = level.isLevel ? Color.yellow : Color.white
-            ZStack {
-                HStack(spacing: 76) {
-                    Capsule().frame(width: 24, height: 1.5)
-                    Capsule().frame(width: 24, height: 1.5)
-                }
-                .foregroundStyle(colour.opacity(0.9))
-                .rotationEffect(.degrees(level.referenceAngle))
-                Capsule()
-                    .fill(colour)
-                    .frame(width: level.isLevel ? 124 : 66, height: 1.5)
-                    .rotationEffect(.degrees(level.horizonAngle))
-            }
-            .shadow(color: .black.opacity(0.5), radius: 1)
-            .animation(.easeOut(duration: 0.12), value: level)
-            .accessibilityHidden(true)
-        }
     }
 }
