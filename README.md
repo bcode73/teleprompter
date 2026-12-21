@@ -131,6 +131,10 @@ xcodebuild test -project Teleprompter.xcodeproj -scheme Teleprompter \
   -destination 'platform=iOS Simulator,name=iPhone 16' CODE_SIGNING_ALLOWED=NO
 ```
 
+TestFlight builds come from `.github/workflows/testflight.yml`, which signs
+with an existing distribution certificate; setup is in
+[docs/TESTFLIGHT.md](docs/TESTFLIGHT.md).
+
 `.github/workflows/ci.yml` runs the core tests on Linux and, on a macOS runner,
 builds the app, runs all tests on a simulator and builds an unsigned Release
 build for devices. Compiler errors are reported as annotations. Pushing a new
