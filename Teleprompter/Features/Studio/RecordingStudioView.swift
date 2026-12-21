@@ -447,7 +447,7 @@ struct RecordingStudioView: View {
                 Image(systemName: "slider.horizontal.3")
             }
             .buttonStyle(GlassCircleButtonStyle(diameter: 46))
-            .accessibilityLabel("Teleprompter settings")
+            .accessibilityLabel("Prompter settings")
         }
     }
 

@@ -33,10 +33,10 @@ enum PermissionKind: String, CaseIterable, Identifiable {
 
     var purpose: String {
         switch self {
-        case .camera: return "Record video of yourself."
+        case .camera: return "Take photos and record videos."
         case .microphone: return "Record sound and power Voice Follow."
         case .speechRecognition: return "Voice Follow, processed on this iPhone."
-        case .photos: return "Save finished videos to your library."
+        case .photos: return "Save photos and finished videos to your library."
         }
     }
 }

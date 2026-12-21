@@ -42,6 +42,8 @@ final class GradedPreviewRenderer: @unchecked Sendable {
         var isEnabled = true
         var framesInFlight = 0
         var pendingSnapshot: SnapshotRequest?
+        /// Size of the last frame as the sensor delivered it (unrotated).
+        var sensorFrameSize: CGSize = .zero
     }
 
     private struct SnapshotRequest {
@@ -56,6 +58,13 @@ final class GradedPreviewRenderer: @unchecked Sendable {
     private let lock = NSLock()
     private var state = State()
     private let commandQueue: MTLCommandQueue? = GradingContext.device?.makeCommandQueue()
+    /// The screen colours are drawn in: sRGB for video, Display P3 for the
+    /// photo camera (whose photos are saved in P3).
+    let displayColorSpace: CGColorSpace
+
+    init(displayColorSpace: CGColorSpace = GradingContext.displayColorSpace) {
+        self.displayColorSpace = displayColorSpace
+    }
 
     // MARK: - Configuration (any thread)
 
@@ -63,7 +72,7 @@ final class GradedPreviewRenderer: @unchecked Sendable {
         layer.device = GradingContext.device
         layer.pixelFormat = .bgra8Unorm
         layer.framebufferOnly = false
-        layer.colorspace = GradingContext.displayColorSpace
+        layer.colorspace = displayColorSpace
         layer.maximumDrawableCount = 3
         layer.isOpaque = true
         layer.contentsGravity = .resizeAspectFill
@@ -136,6 +145,7 @@ final class GradedPreviewRenderer: @unchecked Sendable {
         let (current, snapshot) = withState { state -> (State, SnapshotRequest?) in
             let request = state.pendingSnapshot
             state.pendingSnapshot = nil
+            state.sensorFrameSize = frame.extent.size
             return (state, request)
         }
         let oriented = Self.orient(frame, angle: current.rotationAngle, mirrored: current.isMirrored)
@@ -190,7 +200,7 @@ final class GradedPreviewRenderer: @unchecked Sendable {
             commandBuffer: commandBuffer,
             mtlTextureProvider: { texture }
         )
-        destination.colorSpace = GradingContext.displayColorSpace
+        destination.colorSpace = displayColorSpace
         do {
             _ = try GradingContext.context.startTask(toRender: image, from: visible, to: destination, at: .zero)
         } catch {
@@ -205,6 +215,33 @@ final class GradedPreviewRenderer: @unchecked Sendable {
     }
 
     // MARK: - Geometry
+
+    /// Converts a point in the preview view (in points, origin top left) to
+    /// the camera's point-of-interest space: 0...1 across the unrotated,
+    /// unmirrored sensor image. Nil until a frame has been shown, or for a
+    /// point outside the picture.
+    func sensorPoint(forViewPoint point: CGPoint, viewSize: CGSize) -> CGPoint? {
+        let current = withState { $0 }
+        let sensor = current.sensorFrameSize
+        guard sensor.width > 0, sensor.height > 0, viewSize.width > 0, viewSize.height > 0 else { return nil }
+        let quarterTurns = ((Int((current.rotationAngle / 90).rounded()) % 4) + 4) % 4
+        let oriented = quarterTurns % 2 == 0 ? sensor : CGSize(width: sensor.height, height: sensor.width)
+        let scale = current.contentMode == .fill
+            ? max(viewSize.width / oriented.width, viewSize.height / oriented.height)
+            : min(viewSize.width / oriented.width, viewSize.height / oriented.height)
+        let shown = CGSize(width: oriented.width * scale, height: oriented.height * scale)
+        var u = (point.x - (viewSize.width - shown.width) / 2) / shown.width
+        let v = (point.y - (viewSize.height - shown.height) / 2) / shown.height
+        guard (0...1).contains(u), (0...1).contains(v) else { return nil }
+        if current.isMirrored { u = 1 - u }
+        // Undo the clockwise quarter turns that oriented the sensor image.
+        switch quarterTurns {
+        case 1: return CGPoint(x: v, y: 1 - u)
+        case 2: return CGPoint(x: 1 - u, y: 1 - v)
+        case 3: return CGPoint(x: 1 - v, y: u)
+        default: return CGPoint(x: u, y: v)
+        }
+    }
 
     /// Rotates the sensor image clockwise by `angle` degrees (a multiple of
     /// 90), then mirrors it left-to-right if asked. The result starts at (0, 0).

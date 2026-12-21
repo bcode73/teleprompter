@@ -34,7 +34,7 @@ public struct RGBVector: Codable, Hashable, Sendable {
 /// sharpness, glow) depends on neighbouring pixels and is applied by the
 /// app's Core Image renderer. All values are clamped to their ranges, so a
 /// grade decoded from disk or combined with adjustments is always valid.
-public struct ColorGrade: Codable, Equatable, Sendable {
+public struct ColorGrade: Codable, Hashable, Sendable {
     public static let exposureRange: ClosedRange<Double> = -2...2
     public static let unitRange: ClosedRange<Double> = -1...1
     public static let gammaRange: ClosedRange<Double> = 0.5...2
@@ -178,7 +178,7 @@ public struct ColorGrade: Codable, Equatable, Sendable {
 /// original image). Each is a delta added to the matching grade parameter;
 /// gamma is in stops of the grade's gamma, and the colour wheels add colour
 /// balance to shadows, midtones and highlights.
-public struct LookAdjustments: Codable, Equatable, Sendable {
+public struct LookAdjustments: Codable, Hashable, Sendable {
     public static let exposureRange: ClosedRange<Double> = -1...1
     public static let unitRange: ClosedRange<Double> = -1...1
     public static let textureRange: ClosedRange<Double> = -1...1

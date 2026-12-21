@@ -235,7 +235,7 @@ public struct ImportedLUT: Codable, Identifiable, Equatable, Sendable {
 
 /// A loaded LUT attached to a resolved look. Imported tables never change
 /// after import, so two references to the same ID are the same table.
-public struct AppliedLUT: Equatable, Sendable {
+public struct AppliedLUT: Hashable, Sendable {
     public let id: UUID
     public let lut: CubeLUT
 
@@ -246,5 +246,9 @@ public struct AppliedLUT: Equatable, Sendable {
 
     public static func == (lhs: AppliedLUT, rhs: AppliedLUT) -> Bool {
         lhs.id == rhs.id
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
     }
 }

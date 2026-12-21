@@ -50,7 +50,7 @@ public struct CustomPreset: Codable, Identifiable, Equatable, Sendable {
 
 /// The look currently chosen for recording (or in the editor): what it is
 /// based on, how strongly it is applied, and any adjustments on top.
-public struct LookSelection: Codable, Equatable, Sendable {
+public struct LookSelection: Codable, Hashable, Sendable {
 
     public enum Source: Codable, Hashable, Sendable {
         case original
@@ -123,7 +123,7 @@ public struct LookSelection: Codable, Equatable, Sendable {
 
 /// What the renderer needs: a valid grade, an optional imported LUT
 /// (applied first) and how strongly to apply them.
-public struct ResolvedLook: Equatable, Sendable {
+public struct ResolvedLook: Hashable, Sendable {
     public var grade: ColorGrade
     public var lut: AppliedLUT?
     public var intensity: Double

@@ -8,7 +8,7 @@ import Foundation
 /// quarter turns, flips, straightening (with automatic enlargement so no
 /// empty corners appear), then the crop. The look (preset, LUT, adjustments
 /// and intensity) is applied to the cropped picture.
-public struct PhotoEditRecipe: Codable, Equatable, Sendable {
+public struct PhotoEditRecipe: Codable, Hashable, Sendable {
     public static let straightenRange: ClosedRange<Double> = -45...45
 
     public var look: LookSelection = .original

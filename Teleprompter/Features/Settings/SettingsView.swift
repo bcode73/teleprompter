@@ -70,7 +70,7 @@ struct SettingsView: View {
                     Label("Text Style", systemImage: "textformat.size")
                 }
             } header: {
-                Text("Teleprompter")
+                Text("Prompter")
             }
 
             Section {

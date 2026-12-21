@@ -17,7 +17,7 @@ struct PrompterView: UIViewRepresentable {
         view.setTopInset(topInset)
         view.configure(controller: controller)
         view.apply(settings: settings, isOverCamera: isOverCamera)
-        view.accessibilityLabel = "Teleprompter text"
+        view.accessibilityLabel = "Prompter text"
         view.accessibilityHint = "Tap to pause or resume scrolling. Drag to move through the script."
         return view
     }

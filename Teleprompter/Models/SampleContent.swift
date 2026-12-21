@@ -6,7 +6,7 @@ import SwiftData
 enum SampleContent {
     private static let seededKey = "sampleContent.seeded.v1"
 
-    static let welcomeTitle = "Welcome to Teleprompter"
+    static let welcomeTitle = "Welcome to the Prompter"
 
     static let welcomeScript = """
     Hi there! This is a sample script, so you can try the teleprompter right away.

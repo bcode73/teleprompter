@@ -89,7 +89,7 @@ struct StudioSettingsSheet: View {
                     }
                 }
             }
-            .navigationTitle("Teleprompter")
+            .navigationTitle("Prompter")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

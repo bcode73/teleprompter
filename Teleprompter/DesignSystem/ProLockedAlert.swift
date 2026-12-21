@@ -16,7 +16,7 @@ extension View {
         ) { _ in
             Button("OK", role: .cancel) {}
         } message: { feature in
-            Text("\(feature.title) is part of Teleprompter Pro.")
+            Text("\(feature.title) is part of \(Branding.proName).")
         }
     }
 }

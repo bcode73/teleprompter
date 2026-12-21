@@ -261,7 +261,7 @@ final class RecordingLibrary {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let base = "Teleprompter \(formatter.string(from: date))"
+        let base = "Video \(formatter.string(from: date))"
         var candidate = recordingsDirectory.appendingPathComponent("\(base).mov")
         var counter = 2
         while FileManager.default.fileExists(atPath: candidate.path) {

@@ -68,7 +68,7 @@ struct TeleprompterSetupView: View {
                 Text("Appearance")
             }
         }
-        .navigationTitle("Teleprompter")
+        .navigationTitle("Prompter")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             startButton

@@ -98,7 +98,7 @@ struct VideoDetailView: View {
                     confirmsDelete = true
                 }
             } footer: {
-                Text("Videos are kept in the app's folder, which you can also open in the Files app under On My iPhone › Teleprompter.")
+                Text("Videos are kept in the app's folder, which you can also open in the Files app under On My iPhone › \(Branding.appName).")
             }
         }
         .navigationTitle(current.scriptTitle ?? "Recording")
