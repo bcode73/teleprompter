@@ -10,6 +10,27 @@ import TeleprompterCore
 @MainActor
 final class ArtworkRenderingTests: XCTestCase {
 
+    func testProIconsUseTheAppIconStyle() throws {
+        let view = VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                BrandIcon(size: 84)
+                BrandIcon(size: 40)
+            }
+            ForEach(["camera.filters", "slider.horizontal.3", "video.fill", "camera.aperture", "waveform", "wand.and.stars"], id: \.self) { symbol in
+                HStack(spacing: 12) {
+                    ProSymbolTile(systemImage: symbol, size: 36)
+                    Text(symbol).font(.headline)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 390, alignment: .leading)
+        .background(Color(uiColor: .systemGroupedBackground))
+
+        let image = try render(view, named: "pro-icons")
+        XCTAssertGreaterThan(colourVariety(of: image), 20, "The icons should draw")
+    }
+
     func testHomeTilesDrawCinematicPictures() throws {
         let view = VStack(spacing: 12) {
             CaptureTile(

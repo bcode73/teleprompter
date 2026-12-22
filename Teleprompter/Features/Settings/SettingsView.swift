@@ -324,11 +324,8 @@ private struct ProRow: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "sparkles")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Theme.proGradient, in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+            BrandIcon(size: 40)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(Branding.proName)
                     .font(.headline)

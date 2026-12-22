@@ -74,12 +74,8 @@ struct PaywallView: View {
 
     private var header: some View {
         VStack(spacing: Theme.Spacing.s) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 76, height: 76)
-                .background(Theme.proGradient, in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
-                .shadow(color: Color(red: 0.62, green: 0.2, blue: 0.42).opacity(0.35), radius: 16, y: 8)
+            BrandIcon(size: 84)
+                .shadow(color: Color(red: 1.0, green: 0.55, blue: 0.15).opacity(0.35), radius: 18, y: 8)
                 .accessibilityHidden(true)
             Text(Branding.proName)
                 .font(.largeTitle.bold())
@@ -367,11 +363,7 @@ private struct BenefitRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Theme.Spacing.s) {
-            Image(systemName: benefit.systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 36, height: 36)
-                .background(Theme.proGradient, in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+            ProSymbolTile(systemImage: benefit.systemImage, size: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(benefit.title)
@@ -415,7 +407,7 @@ private struct PlanCard: View {
                         if let badge {
                             Text(badge)
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(.black)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(Theme.proGradient, in: Capsule())

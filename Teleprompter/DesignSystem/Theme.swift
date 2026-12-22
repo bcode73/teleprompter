@@ -22,11 +22,18 @@ enum Theme {
     /// The red used for anything that records.
     static let recordRed = Color(red: 1.0, green: 0.23, blue: 0.19)
 
-    /// Warm amber to plum, used for Pro.
+    /// The amber of the app icon's light streak, used for Pro.
     static let proGradient = LinearGradient(
-        colors: [Color(red: 0.98, green: 0.62, blue: 0.22), Color(red: 0.62, green: 0.2, blue: 0.42)],
+        colors: [Color(red: 1.0, green: 0.76, blue: 0.35), Color(red: 1.0, green: 0.48, blue: 0.1)],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
+    )
+
+    /// The near-black of the app icon, behind Pro symbols.
+    static let proTile = LinearGradient(
+        colors: [Color(red: 0.11, green: 0.11, blue: 0.13), Color(red: 0.02, green: 0.02, blue: 0.03)],
+        startPoint: .top,
+        endPoint: .bottom
     )
 
     /// A soft gradient used behind hero elements.
