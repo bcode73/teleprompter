@@ -88,7 +88,7 @@ struct SettingsView: View {
 
             Section {
                 Picker("Language", selection: $preferences.teleprompter.speechLocaleIdentifier) {
-                    Text("Device Language").tag(String?.none)
+                    Text(SpeechRecognitionService.deviceLanguageLabel()).tag(String?.none)
                     ForEach(speechLocales, id: \.identifier) { locale in
                         Text(SpeechRecognitionService.displayName(for: locale)).tag(String?.some(locale.identifier))
                     }

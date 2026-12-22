@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Speech
+import TeleprompterCore
 
 /// Streams microphone audio into Apple's on-device speech recogniser.
 ///
@@ -32,7 +33,7 @@ final class SpeechRecognitionService: @unchecked Sendable {
             case .unsupportedLanguage(let language):
                 return "Speech recognition doesn't support \(language)."
             case .onDeviceUnavailable(let language):
-                return "On-device speech recognition for \(language) isn't available on this iPhone, so Voice Follow can't run privately. Choose another language in Settings, or use Auto Scroll."
+                return "Speech recognition for \(language) isn't on this iPhone yet, and Voice Follow only listens on the device. iOS downloads it when Dictation is on (Settings > General > Keyboard > Enable Dictation). Then try again, or use Auto Scroll."
             case .temporarilyUnavailable:
                 return "Speech recognition is temporarily unavailable. Try again in a moment, or use Auto Scroll."
             }
@@ -69,28 +70,84 @@ final class SpeechRecognitionService: @unchecked Sendable {
         Locale.current.localizedString(forIdentifier: locale.identifier) ?? locale.identifier
     }
 
+    /// The language the user asked for: their choice in Settings, or the
+    /// device's language.
     static func resolvedLocale(identifier: String?) -> Locale {
         if let identifier, !identifier.isEmpty { return Locale(identifier: identifier) }
         return Locale.current
     }
 
+    /// The recogniser locale to use for `identifier`: the closest locale
+    /// with on-device recognition and the same language. The device locale
+    /// often has no recogniser of its own (English with the region Nigeria
+    /// is `en_NG`; Apple has `en-US`, `en-GB` and others), so an exact
+    /// match is not required. Nil if no locale of that language works on
+    /// this iPhone.
+    static func recognitionLocale(identifier: String?) -> Locale? {
+        let requested = resolvedLocale(identifier: identifier)
+        if let exact = SFSpeechRecognizer(locale: requested), exact.supportsOnDeviceRecognition {
+            return requested
+        }
+        let available = onDeviceLocales().map(\.identifier)
+        let language = SpeechLocaleMatcher.parts(of: requested.identifier)?.language ?? ""
+        let likely = SpeechLocaleMatcher.parts(of: Locale.Language(identifier: language).maximalIdentifier)?.region
+        guard let match = SpeechLocaleMatcher.bestMatch(
+            for: requested.identifier,
+            available: available,
+            preferred: Locale.preferredLanguages,
+            likelyRegion: likely
+        ) else { return nil }
+        return Locale(identifier: match)
+    }
+
+    /// "Device Language" as shown in the language pickers, with the
+    /// language it resolves to.
+    static func deviceLanguageLabel() -> String {
+        guard let locale = recognitionLocale(identifier: nil) else { return "Device Language" }
+        return "Device Language: \(displayName(for: locale))"
+    }
+
     /// Returns why voice follow can't run for this language, or nil if it can.
     /// Does not check authorisation.
     static func availabilityProblem(localeIdentifier: String?) -> StartError? {
-        let locale = resolvedLocale(identifier: localeIdentifier)
-        let name = displayName(for: locale)
-        guard let recognizer = SFSpeechRecognizer(locale: locale) else { return .unsupportedLanguage(name) }
-        guard recognizer.supportsOnDeviceRecognition else { return .onDeviceUnavailable(name) }
+        let requested = resolvedLocale(identifier: localeIdentifier)
+        guard let locale = recognitionLocale(identifier: localeIdentifier) else {
+            let language = SpeechLocaleMatcher.parts(of: requested.identifier)?.language
+            let languageName = language.flatMap { Locale.current.localizedString(forLanguageCode: $0) } ?? displayName(for: requested)
+            let hasRecogniser = SFSpeechRecognizer.supportedLocales().contains {
+                SpeechLocaleMatcher.parts(of: $0.identifier)?.language == language
+            }
+            return hasRecogniser ? .onDeviceUnavailable(languageName) : .unsupportedLanguage(languageName)
+        }
+        guard let recognizer = SFSpeechRecognizer(locale: locale) else { return .unsupportedLanguage(displayName(for: locale)) }
+        guard recognizer.supportsOnDeviceRecognition else { return .onDeviceUnavailable(displayName(for: locale)) }
         guard recognizer.isAvailable else { return .temporarilyUnavailable }
         return nil
     }
 
     /// Languages with on-device recognition on this iPhone, sorted by name.
+    /// Checking means creating a recogniser for every supported locale, so
+    /// the list is kept for a short while; it changes only when iOS
+    /// downloads or removes a language.
     static func onDeviceLocales() -> [Locale] {
-        SFSpeechRecognizer.supportedLocales()
+        let now = Date()
+        onDeviceCacheLock.lock()
+        if let cached = onDeviceCache, now.timeIntervalSince(cached.date) < 20 {
+            onDeviceCacheLock.unlock()
+            return cached.locales
+        }
+        onDeviceCacheLock.unlock()
+        let locales = SFSpeechRecognizer.supportedLocales()
             .filter { SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true }
             .sorted { displayName(for: $0) < displayName(for: $1) }
+        onDeviceCacheLock.lock()
+        onDeviceCache = (now, locales)
+        onDeviceCacheLock.unlock()
+        return locales
     }
+
+    private static let onDeviceCacheLock = NSLock()
+    nonisolated(unsafe) private static var onDeviceCache: (date: Date, locales: [Locale])?
 
     // MARK: - Control
 
@@ -101,8 +158,11 @@ final class SpeechRecognitionService: @unchecked Sendable {
         if let problem = Self.availabilityProblem(localeIdentifier: localeIdentifier) {
             throw problem
         }
-        let recognizer = SFSpeechRecognizer(locale: Self.resolvedLocale(identifier: localeIdentifier))
-        recognizer?.queue = .main
+        guard let locale = Self.recognitionLocale(identifier: localeIdentifier),
+              let recognizer = SFSpeechRecognizer(locale: locale) else {
+            throw StartError.unsupportedLanguage(Self.displayName(for: Self.resolvedLocale(identifier: localeIdentifier)))
+        }
+        recognizer.queue = .main
         self.recognizer = recognizer
         self.contextualStrings = Array(contextualStrings.prefix(100))
         isActive = true
