@@ -94,20 +94,43 @@ final class LUTPackDownloader {
         return pack.luts.lazy.compactMap { looks.library.importedLUT(fromSource: $0.id) }.first
     }
 
-    /// Removes a pack's LUTs from the library.
-    func remove(_ pack: LUTPack, from looks: LooksStore) {
+    /// Removes a pack's LUTs from the library. Returns their IDs, so a
+    /// look using one of them can fall back to the original.
+    @discardableResult
+    func remove(_ pack: LUTPack, from looks: LooksStore) -> Set<UUID> {
+        var removed = Set<UUID>()
         for item in pack.luts {
-            if let lut = looks.library.importedLUT(fromSource: item.id) { looks.deleteLUT(lut) }
+            if let lut = looks.library.importedLUT(fromSource: item.id) {
+                looks.deleteLUT(lut)
+                removed.insert(lut.id)
+            }
         }
+        return removed
     }
 
+    /// Downloads a file, giving up as soon as it's larger than `limit`, so a
+    /// wrong or oversized file on the server can't fill memory.
     private func fetch(_ url: URL, limit: Int) async throws -> Data {
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
         }
+        if response.expectedContentLength > Int64(limit) { throw URLError(.dataLengthExceedsMaximum) }
+        var data = Data()
+        data.reserveCapacity(min(limit, max(0, Int(response.expectedContentLength))))
+        var buffer = [UInt8]()
+        buffer.reserveCapacity(64 * 1024)
+        for try await byte in bytes {
+            buffer.append(byte)
+            if buffer.count == buffer.capacity {
+                data.append(contentsOf: buffer)
+                buffer.removeAll(keepingCapacity: true)
+                if data.count > limit { throw URLError(.dataLengthExceedsMaximum) }
+            }
+        }
+        data.append(contentsOf: buffer)
         guard data.count <= limit else { throw URLError(.dataLengthExceedsMaximum) }
         return data
     }
@@ -135,6 +158,8 @@ final class LUTPackDownloader {
 struct LUTPacksView: View {
     /// Called with the first LUT of a pack once it's downloaded.
     var onDownloaded: (ImportedLUT) -> Void = { _ in }
+    /// Called with the IDs of LUTs removed with their pack.
+    var onRemoved: (Set<UUID>) -> Void = { _ in }
 
     @Environment(LooksStore.self) private var looks
     @Environment(\.dismiss) private var dismiss
@@ -149,9 +174,13 @@ struct LUTPacksView: View {
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }
+                            .disabled(isDownloading)
                     }
                 }
         }
+        // Stay open until downloads finish, so their result and any error
+        // are shown here and the look list refreshes once, at the end.
+        .interactiveDismissDisabled(isDownloading)
         .task { await downloader.loadCatalog() }
         .alert("LUT Packs", isPresented: Binding(get: { downloader.message != nil }, set: { if !$0 { downloader.message = nil } })) {
             Button("OK", role: .cancel) { downloader.message = nil }
@@ -164,13 +193,15 @@ struct LUTPacksView: View {
             titleVisibility: .visible
         ) {
             Button("Remove LUTs", role: .destructive) {
-                if let removeTarget { downloader.remove(removeTarget, from: looks) }
+                if let removeTarget { onRemoved(downloader.remove(removeTarget, from: looks)) }
                 removeTarget = nil
             }
         } message: {
             Text("Its LUTs are removed from this iPhone. Photos and videos already made don't change. You can download it again later.")
         }
     }
+
+    private var isDownloading: Bool { !downloader.progress.isEmpty }
 
     @ViewBuilder
     private var content: some View {

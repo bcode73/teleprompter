@@ -163,10 +163,14 @@ struct LookPickerView: View {
             }
         }
         .sheet(isPresented: $showsLUTPacks, onDismiss: { Task { await refreshThumbnails() } }) {
-            LUTPacksView { first in
+            LUTPacksView(onDownloaded: { first in
                 onChange(LookSelection(source: .lut(first.id), intensity: 1))
                 withAnimation(.snappy) { category = .luts }
-            }
+            }, onRemoved: { removed in
+                if case .lut(let id) = selection.source, removed.contains(id) {
+                    onChange(.original)
+                }
+            })
         }
         .alert("Couldn't Import LUT", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK", role: .cancel) { importError = nil }

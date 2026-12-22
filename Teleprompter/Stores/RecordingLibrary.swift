@@ -272,10 +272,9 @@ final class RecordingLibrary {
     }
 
     private func readIndex() -> [RecordingItem] {
-        guard let data = try? Data(contentsOf: indexURL) else { return [] }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([RecordingItem].self, from: data)) ?? []
+        return LibraryIndexFile.read(RecordingItem.self, from: indexURL, decoder: decoder)
     }
 
     private func writeIndex() {

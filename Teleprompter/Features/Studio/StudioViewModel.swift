@@ -125,7 +125,7 @@ final class StudioViewModel {
 
     /// Looks, zoom and quality can only change between recordings.
     var canChangeCaptureOptions: Bool {
-        canRecord && !isRecording && !isCountingDown && !isSwitchingCamera
+        canRecord && !isRecording && !isCountingDown && !isSwitchingCamera && pendingStart == nil
     }
 
     var access: FeatureAccess { entitlements.access }
@@ -150,6 +150,9 @@ final class StudioViewModel {
     @ObservationIgnored private var configuredFrameRate: FrameRateOption?
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var isShutDown = false
+    /// Set while the camera is preparing a recording: a second tap mustn't
+    /// start another, and leaving the screen meanwhile cancels it.
+    private var pendingStart: UUID?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
@@ -599,15 +602,17 @@ final class StudioViewModel {
     }
 
     private func beginRecording() {
-        guard canRecord else { return }
+        guard canRecord, pendingStart == nil else { return }
         if let free = RecordingLibrary.availableCapacity(), free < Self.minimumFreeSpace {
             showNotice(.error, "There isn't enough storage to record. Free up at least 500 MB and try again.")
             return
         }
         prompter.pause()
+        let token = UUID()
+        pendingStart = token
         let seconds = preferences.teleprompter.countdown.seconds
         guard seconds > 0 else {
-            Task { await startRecording() }
+            Task { await startRecording(token) }
             return
         }
         recordingState = .countingDown(seconds)
@@ -620,21 +625,24 @@ final class StudioViewModel {
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled else { return }
-            await self?.startRecording()
+            await self?.startRecording(token)
         }
     }
 
+    /// Cancels a countdown, or a recording that's still being prepared.
     func cancelCountdown() {
         countdownTask?.cancel()
         countdownTask = nil
+        pendingStart = nil
         if isCountingDown {
             recordingState = .idle
         }
     }
 
-    private func startRecording() async {
+    private func startRecording(_ token: UUID) async {
         countdownTask = nil
-        guard let camera, canRecord else {
+        guard pendingStart == token, let camera, canRecord else {
+            if pendingStart == token { pendingStart = nil }
             recordingState = .idle
             return
         }
@@ -645,10 +653,21 @@ final class StudioViewModel {
         do {
             try await camera.startRecording(to: url, rotationAngle: angle, codec: preferences.recording.codec)
         } catch {
+            if pendingStart == token { pendingStart = nil }
             recordingState = .idle
             showNotice(.error, error.localizedDescription)
             return
         }
+        guard pendingStart == token, !isShutDown else {
+            // Cancelled while the camera was getting ready (the app left
+            // the screen, or the camera was interrupted): discard the file.
+            if case .success(let output) = await camera.stopRecording() {
+                try? FileManager.default.removeItem(at: output.url)
+            }
+            recordingState = .idle
+            return
+        }
+        pendingStart = nil
         recordingAngle = angle
         elapsed = 0
         recordingState = .recording

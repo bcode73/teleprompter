@@ -364,10 +364,11 @@ final class VideoEditorModel {
             frameRate: output.frameRate,
             scriptTitle: replacingOriginal ? item.scriptTitle : ExportPlanning.editedTitle(item.scriptTitle)
         )
+        // The player still has the old file open; stop it before replacing.
+        let playerItem = player.currentItem
         do {
             let saved: RecordingItem
             if replacingOriginal {
-                // The player still has the old file open; stop it first.
                 player.pause()
                 player.replaceCurrentItem(with: nil)
                 saved = try library.replaceVideo(of: item, with: output.url, draft: draft)
@@ -377,6 +378,10 @@ final class VideoEditorModel {
             exportState = .finished(saved, replacedOriginal: replacingOriginal)
         } catch {
             try? FileManager.default.removeItem(at: output.url)
+            // The original is unchanged: show it again so editing can go on.
+            if player.currentItem == nil, let playerItem {
+                player.replaceCurrentItem(with: playerItem)
+            }
             exportState = .failed("The edited video couldn't be saved: \(error.localizedDescription)")
         }
     }
