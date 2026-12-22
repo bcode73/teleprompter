@@ -8,16 +8,16 @@ import TeleprompterCore
 /// available; the rules for what's free and what's Pro live in
 /// `FeatureAccess` and `ProPlan` in TeleprompterCore, never in feature code.
 ///
-/// Payments are not active: `monetizationMode` is `.allFeaturesFree`, so
-/// every user gets every feature and the App Store version shows no
-/// purchase screen. Test builds (debug and TestFlight) can turn on
-/// "Preview Pro Launch" in Settings to use the app as it will be once Pro
-/// is on sale, including buying Pro with Apple's sandbox. To launch Pro,
-/// set `monetizationMode` to `.freemium` (see docs/MONETIZATION.md).
+/// Pro is on sale: `monetizationMode` is `.freemium`, so Pro features are
+/// locked until the Apple Account owns a plan. In test builds (debug and
+/// TestFlight) purchases go to Apple's sandbox and are never charged.
+/// Setting `monetizationMode` back to `.allFeaturesFree` makes everything
+/// free again; test builds can then preview the paid version with
+/// "Preview Pro Launch" in Settings (see docs/MONETIZATION.md).
 @MainActor
 @Observable
 final class EntitlementStore {
-    static let monetizationMode: MonetizationMode = .allFeaturesFree
+    static let monetizationMode: MonetizationMode = .freemium
 
     private(set) var purchasedTier: AccessTier = .free
     /// True in debug and TestFlight builds, where purchases go to Apple's

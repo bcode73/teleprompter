@@ -155,7 +155,7 @@ struct SettingsView: View {
                 Text("About")
             }
 
-            if entitlements.isTestBuild {
+            if entitlements.isTestBuild, EntitlementStore.monetizationMode == .allFeaturesFree {
                 Section {
                     Toggle("Preview Pro Launch", isOn: Binding(
                         get: { entitlements.previewsProLaunch },
@@ -266,7 +266,7 @@ struct SettingsView: View {
 
     private var planDescription: String {
         if let plan = purchases.ownedPlan { return "Pro (\(plan.title))" }
-        if entitlements.mode == .allFeaturesFree { return "Free — every feature included" }
+        if entitlements.mode == .allFeaturesFree { return "Free, with every feature included" }
         return "Free"
     }
 

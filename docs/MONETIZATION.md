@@ -1,9 +1,10 @@
 # Pro: plan and launch checklist
 
-Payments are **off** in the App Store version: every feature is free for
-everyone and no purchase screen is shown. The purchase screen is built and
-works with StoreKit, but only test builds (debug and TestFlight) show it, so
-Pro can be tried with Apple's sandbox before it goes on sale.
+Pro is **on**: `EntitlementStore.monetizationMode` is `.freemium`, so Pro
+features lock until the Apple Account owns a plan, and the purchase screen
+opens from Settings and from any locked feature. In TestFlight and debug
+builds, purchases use Apple's sandbox and are never charged, so buying any
+plan there unlocks everything for testing.
 
 ## How access is decided
 
@@ -17,8 +18,9 @@ Pro can be tried with Apple's sandbox before it goes on sale.
   presets, looks, recording formats, scroll modes) and strips locked parts
   from a look or recording settings (`sanitized`). Views and models ask it
   through `EntitlementStore.access`; there are no tier checks in feature code.
-- `EntitlementStore.monetizationMode` is `.allFeaturesFree`, which makes
-  `FeatureAccess` grant everything and hide all Pro labels.
+- `EntitlementStore.monetizationMode` is `.freemium`. Setting it to
+  `.allFeaturesFree` makes `FeatureAccess` grant everything and hide all Pro
+  labels (and brings back Preview Pro Launch in test builds).
 - `PurchaseStore` loads the products, buys and restores them with StoreKit 2,
   listens for transactions (renewals, refunds, Ask to Buy approvals,
   purchases on other devices) and tells `EntitlementStore` whether the
@@ -114,5 +116,5 @@ nearest available price points.
    (`Branding.termsOfUseURL`).
 4. Try it in TestFlight with Preview Pro Launch: buy each plan, restore on a
    second device, cancel, and launch offline (StoreKit caches entitlements).
-5. Set `EntitlementStore.monetizationMode` to `.freemium`.
+5. Done: `EntitlementStore.monetizationMode` is `.freemium`.
 6. Submit the app version together with the three products for review.

@@ -7,10 +7,10 @@ camera and a video camera with live cinematic looks, a non-destructive photo
 editor, a video editor, a teleprompter, and one library for everything you
 make. Nothing leaves the device unless you save or share it.
 
-No account, no ads, no analytics, no backend, no cloud processing. All photo
-and video processing happens on the iPhone, and everything works offline.
-Payments are not active: every feature is free for everyone (see
-[Pro](docs/MONETIZATION.md)).
+No account, no ads, no analytics, no cloud processing. All photo and video
+processing happens on the iPhone, and everything works offline (only the
+optional LUT Packs download goes online). Lumacue is free with an optional
+Pro upgrade (see [Pro](docs/MONETIZATION.md)).
 
 > **Status:** the app compiles and its tests pass on CI (Xcode 26.3, iOS
 > simulator), but the camera features have **not** been tested on a real
@@ -238,16 +238,15 @@ queued, and pausing shifts later timestamps to give one continuous file.
 
 ## Pro
 
-Payments are **off** in the App Store version: `EntitlementStore.monetizationMode`
-is `.allFeaturesFree`, so every feature is free and no purchase screen is shown.
-`FeatureAccess` is the only place that decides what is free, and
-`ProPlan.proFeatures` is the one table of what will need Pro.
+Pro is **on**: `EntitlementStore.monetizationMode` is `.freemium`, so Pro
+features lock until the user buys a plan. `FeatureAccess` is the only place
+that decides what is free, and `ProPlan.proFeatures` is the one table of what
+needs Pro.
 
-The purchase screen (`PaywallView`) and StoreKit 2 purchasing (`PurchaseStore`)
-are built. They only appear in test builds, where Settings › Testing ›
-Preview Pro Launch shows the app as it will be once Pro is on sale and Pro can
-be bought with Apple's sandbox. Prices come from StoreKit in the user's own
-currency. Product identifiers, proposed prices and the launch checklist are in
+The purchase screen (`PaywallView`) opens from Settings › Lumacue Pro and from
+any locked feature, and buys with StoreKit 2 (`PurchaseStore`). Prices come
+from StoreKit in the user's own currency. In TestFlight, purchases use Apple's
+sandbox and are never charged. Product identifiers, proposed prices and the launch checklist are in
 [docs/MONETIZATION.md](docs/MONETIZATION.md).
 
 ## Privacy
