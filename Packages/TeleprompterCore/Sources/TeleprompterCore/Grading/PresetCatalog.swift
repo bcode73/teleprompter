@@ -9,6 +9,13 @@ public enum PresetCollection: String, Codable, CaseIterable, Sendable {
     case portrait
     case lifestyle
     case social
+    case blockbuster
+    case filmStocks
+    case night
+    case blackAndWhite
+    case travel
+    case wedding
+    case food
 
     public var title: String {
         switch self {
@@ -18,6 +25,13 @@ public enum PresetCollection: String, Codable, CaseIterable, Sendable {
         case .portrait: return "Portrait"
         case .lifestyle: return "Lifestyle"
         case .social: return "Social Media"
+        case .blockbuster: return "Blockbuster"
+        case .filmStocks: return "Film Stocks"
+        case .night: return "Night & Neon"
+        case .blackAndWhite: return "Black & White"
+        case .travel: return "Travel"
+        case .wedding: return "Wedding"
+        case .food: return "Food & Product"
         }
     }
 }
@@ -66,6 +80,7 @@ public enum PresetCatalog {
     private static let byID: [String: LookPreset] = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
     public static let all: [LookPreset] = cinematic + industrial + film + portrait + lifestyle + social
+        + blockbuster + filmStocks + night + blackAndWhite + travel + wedding + food
 
     // MARK: - Cinematic
 

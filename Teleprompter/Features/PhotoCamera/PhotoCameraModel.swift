@@ -37,14 +37,7 @@ final class PhotoCameraModel {
     }
 
     /// The level indicator, as drawn on screen.
-    struct LevelReading: Equatable {
-        /// Clockwise degrees to turn a horizontal line onto the horizon.
-        let horizonAngle: Double
-        /// The level orientation nearest to it (a multiple of 90).
-        let referenceAngle: Double
-        var tilt: Double { horizonAngle - referenceAngle }
-        var isLevel: Bool { abs(tilt) <= DeviceLevel.tolerance }
-    }
+    typealias LevelReading = CameraLevelReading
 
     let camera = PhotoCameraService()
 
@@ -191,7 +184,7 @@ final class PhotoCameraModel {
             if caps.formats.contains(.proRAW) { supportsProRAW = true }
             camera.preview.setMirrored(position == .front)
             rotation.update(device: caps.device)
-            zoom = min(max(1, caps.displayZoomRange.lowerBound), caps.displayZoomRange.upperBound)
+            zoom = CGFloat(caps.zoomScale.clamped(1))
             exposureBias = 0
             camera.setWhiteBalance(caps.supportsCustomWhiteBalance ? settings.whiteBalance : .auto)
             await camera.start()
@@ -379,13 +372,10 @@ final class PhotoCameraModel {
         camera.setExposureBias(clamped)
     }
 
-    var canZoom: Bool {
-        capabilities.displayZoomRange.upperBound > capabilities.displayZoomRange.lowerBound + 0.01
-    }
+    var canZoom: Bool { capabilities.zoomScale.canZoom }
 
     func setZoom(_ value: CGFloat, animated: Bool) {
-        let range = capabilities.displayZoomRange
-        let clamped = min(max(value, range.lowerBound), range.upperBound)
+        let clamped = CGFloat(capabilities.zoomScale.clamped(Double(value)))
         guard abs(clamped - zoom) > 0.001 else { return }
         zoom = clamped
         camera.setDisplayZoom(clamped, animated: animated)
@@ -399,11 +389,6 @@ final class PhotoCameraModel {
 
     func pinchEnded() {
         pinchStartZoom = nil
-    }
-
-    /// The zoom button nearest to the current zoom.
-    var nearestZoomPreset: CGFloat? {
-        capabilities.zoomPresets.min { abs($0 - zoom) < abs($1 - zoom) }
     }
 
     // MARK: - Level

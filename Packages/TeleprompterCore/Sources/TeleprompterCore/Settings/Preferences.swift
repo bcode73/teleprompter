@@ -246,6 +246,12 @@ public struct RecordingSettings: Codable, Equatable, Sendable {
     public var codec: VideoCodecOption = .hevc
     public var saveToPhotosAutomatically = true
     public var stabilization = true
+    /// Rule-of-thirds grid over the video preview.
+    public var showsGrid = false
+    /// Horizon level over the video preview.
+    public var showsLevel = false
+    /// A framing shape over the video preview (on screen only).
+    public var frameGuide: VideoFrameGuide = .off
 
     public init() {}
 
@@ -258,6 +264,9 @@ public struct RecordingSettings: Codable, Equatable, Sendable {
         codec = c.decode(.codec, default: d.codec)
         saveToPhotosAutomatically = c.decode(.saveToPhotosAutomatically, default: d.saveToPhotosAutomatically)
         stabilization = c.decode(.stabilization, default: d.stabilization)
+        showsGrid = c.decode(.showsGrid, default: d.showsGrid)
+        showsLevel = c.decode(.showsLevel, default: d.showsLevel)
+        frameGuide = c.decode(.frameGuide, default: d.frameGuide)
     }
 }
 

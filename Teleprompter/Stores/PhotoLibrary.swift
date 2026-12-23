@@ -314,8 +314,7 @@ final class PhotoLibrary {
     }
 
     private func readIndex() -> [PhotoItem] {
-        guard let data = try? Data(contentsOf: indexURL) else { return [] }
-        return (try? JSONDecoder().decode([PhotoItem].self, from: data)) ?? []
+        LibraryIndexFile.read(PhotoItem.self, from: indexURL)
     }
 
     private func writeIndex() {

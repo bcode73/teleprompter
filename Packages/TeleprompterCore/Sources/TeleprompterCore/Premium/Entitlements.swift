@@ -6,7 +6,9 @@ import Foundation
 /// Feature code never compares tiers itself: it asks `FeatureAccess`
 /// whether a feature (or a preset, or a recording format) is available, so
 /// what's free and what's Pro is decided in this one file.
-public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
+public enum PremiumFeature: String, CaseIterable, Codable, Sendable, Identifiable {
+    public var id: String { rawValue }
+
     /// The full Cinematic preset collection (the free presets stay free).
     case cinematicPresets
     /// The Industrial preset collection.
@@ -19,9 +21,23 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
     case lifestylePresets
     /// The Social Media preset collection.
     case socialPresets
+    /// The Blockbuster collection: genre grades.
+    case blockbusterPresets
+    /// The Film Stocks collection.
+    case filmStockPresets
+    /// The Night & Neon collection.
+    case nightPresets
+    /// The Black & White collection.
+    case blackAndWhitePresets
+    /// The Travel collection.
+    case travelPresets
+    /// The Wedding collection.
+    case weddingPresets
+    /// The Food & Product collection.
+    case foodPresets
     /// Saving custom preset combinations.
     case customPresets
-    /// Importing `.cube` LUT files.
+    /// Importing `.cube` LUT files and downloading LUT packs.
     case lutImport
     /// Advanced grading on top of a look: the adjustment panel in the
     /// cameras and look browser, and gamma, colour balance, fade, vignette,
@@ -49,8 +65,15 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
         case .portraitPresets: return "Portrait Collection"
         case .lifestylePresets: return "Lifestyle Collection"
         case .socialPresets: return "Social Media Collection"
+        case .blockbusterPresets: return "Blockbuster Collection"
+        case .filmStockPresets: return "Film Stocks Collection"
+        case .nightPresets: return "Night & Neon Collection"
+        case .blackAndWhitePresets: return "Black & White Collection"
+        case .travelPresets: return "Travel Collection"
+        case .weddingPresets: return "Wedding Collection"
+        case .foodPresets: return "Food & Product Collection"
         case .customPresets: return "Custom Presets"
-        case .lutImport: return "LUT Import"
+        case .lutImport: return "LUT Import & LUT Packs"
         case .advancedLookControls: return "Advanced Look Controls"
         case .advancedRecording: return "4K & High Frame Rates"
         case .rawCapture: return "RAW & ProRAW Capture"
@@ -68,6 +91,13 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
         case .portrait: return .portraitPresets
         case .lifestyle: return .lifestylePresets
         case .social: return .socialPresets
+        case .blockbuster: return .blockbusterPresets
+        case .filmStocks: return .filmStockPresets
+        case .night: return .nightPresets
+        case .blackAndWhite: return .blackAndWhitePresets
+        case .travel: return .travelPresets
+        case .wedding: return .weddingPresets
+        case .food: return .foodPresets
         }
     }
 }
@@ -77,13 +107,18 @@ public enum PremiumFeature: String, CaseIterable, Codable, Sendable {
 /// off (`MonetizationMode.allFeaturesFree`).
 public enum ProPlan {
     /// Features that need Pro once payments are switched on: the full
-    /// Cinematic library, the Industrial collection, advanced grading and
+    /// Cinematic library, the Industrial, Blockbuster, Film Stocks and
+    /// Night & Neon collections, advanced grading and
     /// editing, custom presets, LUT import, Voice Follow and advanced
-    /// recording. Everything else, including the Film, Portrait, Lifestyle
-    /// and Social Media collections, stays free.
+    /// recording. Everything else, including the Film, Portrait, Lifestyle,
+    /// Social Media, Black & White, Travel, Wedding and Food & Product
+    /// collections, stays free.
     public static let proFeatures: Set<PremiumFeature> = [
         .cinematicPresets,
         .industrialPresets,
+        .blockbusterPresets,
+        .filmStockPresets,
+        .nightPresets,
         .customPresets,
         .lutImport,
         .advancedLookControls,
@@ -96,6 +131,83 @@ public enum ProPlan {
 
     public static func requiresPro(_ feature: PremiumFeature) -> Bool {
         proFeatures.contains(feature)
+    }
+
+    /// What the purchase screen lists, in order: each benefit groups the
+    /// Pro features it describes. Benefits whose features are all free are
+    /// left out, so the list follows `proFeatures` automatically.
+    public static var benefits: [ProBenefit] {
+        ProBenefit.all.compactMap { benefit in
+            let features = benefit.features.filter(requiresPro)
+            guard !features.isEmpty else { return nil }
+            return ProBenefit(id: benefit.id, title: benefit.title, detail: benefit.detail, systemImage: benefit.systemImage, features: features)
+        }
+    }
+}
+
+/// One line on the purchase screen.
+public struct ProBenefit: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    public let detail: String
+    /// An SF Symbol name.
+    public let systemImage: String
+    /// The Pro features this line stands for.
+    public let features: [PremiumFeature]
+
+    /// Every benefit, before `ProPlan.benefits` drops the ones that are free.
+    /// A test checks that together they cover every feature in `ProPlan.proFeatures`.
+    static let all: [ProBenefit] = [
+        ProBenefit(
+            id: "looks",
+            title: "Every Cinematic Look",
+            detail: "The full Cinematic, Industrial, Blockbuster, Film Stocks and Night & Neon collections for photos and video.",
+            systemImage: "camera.filters",
+            features: [.cinematicPresets, .industrialPresets, .blockbusterPresets, .filmStockPresets, .nightPresets]
+        ),
+        ProBenefit(
+            id: "grading",
+            title: "Pro Grading",
+            detail: "Fine-tune any look, save your own, import .cube LUTs and download LUT packs.",
+            systemImage: "slider.horizontal.3",
+            features: [.advancedLookControls, .customPresets, .lutImport]
+        ),
+        ProBenefit(
+            id: "recording",
+            title: "4K, 24 and 60 fps",
+            detail: "Record in 4K and at cinematic or smooth frame rates.",
+            systemImage: "video.fill",
+            features: [.advancedRecording]
+        ),
+        ProBenefit(
+            id: "raw",
+            title: "RAW & ProRAW",
+            detail: "Capture RAW photos for the most room when editing.",
+            systemImage: "camera.aperture",
+            features: [.rawCapture]
+        ),
+        ProBenefit(
+            id: "voice",
+            title: "Voice Follow",
+            detail: "The prompter scrolls as you speak, on this iPhone.",
+            systemImage: "waveform",
+            features: [.voiceFollow]
+        ),
+        ProBenefit(
+            id: "editing",
+            title: "Advanced Editing",
+            detail: "Grain, vignette, fade, sharpness and colour balance in the editors.",
+            systemImage: "wand.and.stars",
+            features: [.advancedPhotoEditing, .advancedEditing]
+        ),
+    ]
+
+    public init(id: String, title: String, detail: String, systemImage: String, features: [PremiumFeature]) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.systemImage = systemImage
+        self.features = features
     }
 }
 
@@ -141,6 +253,50 @@ public enum ProProduct: String, CaseIterable, Sendable {
     public init?(identifier: String, bundleIdentifier: String) {
         guard let match = Self.allCases.first(where: { $0.identifier(bundleIdentifier: bundleIdentifier) == identifier }) else { return nil }
         self = match
+    }
+
+    /// The order the purchase screen lists plans in.
+    public static let displayOrder: [ProProduct] = [.annual, .monthly, .lifetime]
+
+    /// The plan selected when the purchase screen opens.
+    public static let suggested: ProProduct = .annual
+
+    public var title: String {
+        switch self {
+        case .monthly: return "Monthly"
+        case .annual: return "Yearly"
+        case .lifetime: return "Lifetime"
+        }
+    }
+
+    /// When someone owns several plans (say a subscription and then the
+    /// lifetime purchase), the one to show as theirs.
+    public var rank: Int {
+        switch self {
+        case .monthly: return 0
+        case .annual: return 1
+        case .lifetime: return 2
+        }
+    }
+
+    /// The highest-ranked of the plans someone owns.
+    public static func best(of owned: some Sequence<ProProduct>) -> ProProduct? {
+        owned.max { $0.rank < $1.rank }
+    }
+
+    /// How much cheaper a year is on the yearly plan than twelve monthly
+    /// payments, as a whole percentage rounded down. Nil when the yearly
+    /// plan saves nothing or a price is missing.
+    public static func annualSavingsPercent(monthlyPrice: Decimal, annualPrice: Decimal) -> Int? {
+        guard monthlyPrice > 0, annualPrice > 0 else { return nil }
+        let yearOfMonthly = monthlyPrice * 12
+        guard annualPrice < yearOfMonthly else { return nil }
+        let fraction = (yearOfMonthly - annualPrice) / yearOfMonthly * 100
+        var value = fraction
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &value, 0, .down)
+        let percent = NSDecimalNumber(decimal: rounded).intValue
+        return percent > 0 ? percent : nil
     }
 }
 

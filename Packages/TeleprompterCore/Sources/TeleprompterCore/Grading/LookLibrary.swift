@@ -4,7 +4,7 @@ import Foundation
 /// and imported LUTs, stored on the device. Shared by photos and videos.
 public struct LookLibrary: Codable, Equatable, Sendable {
     public static let maximumCustomPresets = 60
-    public static let maximumImportedLUTs = 40
+    public static let maximumImportedLUTs = 120
     public static let maximumRecents = 12
     public static let maximumNameLength = 32
     public static let defaultCustomName = "My Look"
@@ -161,6 +161,11 @@ public struct LookLibrary: Codable, Equatable, Sendable {
         importedLUTs.first { $0.id == id }
     }
 
+    /// The library's copy of a downloaded pack LUT, if it has one.
+    public func importedLUT(fromSource sourceID: String) -> ImportedLUT? {
+        importedLUTs.first { $0.sourceID == sourceID }
+    }
+
     public var canImportMoreLUTs: Bool {
         importedLUTs.count < Self.maximumImportedLUTs
     }
@@ -168,9 +173,10 @@ public struct LookLibrary: Codable, Equatable, Sendable {
     /// Lists a newly imported LUT (the app stores its table under the
     /// returned ID), or returns nil if the library is full.
     @discardableResult
-    public mutating func addImportedLUT(named name: String, id: UUID = UUID(), date: Date = Date()) -> ImportedLUT? {
+    public mutating func addImportedLUT(named name: String, id: UUID = UUID(), date: Date = Date(), sourceID: String? = nil) -> ImportedLUT? {
         guard canImportMoreLUTs else { return nil }
-        let lut = ImportedLUT(id: id, name: Self.uniqueName(for: name, among: importedLUTs.map(\.name), fallback: "LUT"), importedAt: date)
+        if let sourceID, importedLUT(fromSource: sourceID) != nil { return nil }
+        let lut = ImportedLUT(id: id, name: Self.uniqueName(for: name, among: importedLUTs.map(\.name), fallback: "LUT"), importedAt: date, sourceID: sourceID)
         importedLUTs.insert(lut, at: 0)
         return lut
     }

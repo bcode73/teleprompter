@@ -94,6 +94,22 @@ final class LooksStore {
         return imported
     }
 
+    /// Stores a downloaded pack LUT (already checked against its catalogue
+    /// entry) and lists it in the library under the pack's name for it.
+    /// Returns the existing copy if it was downloaded before.
+    @discardableResult
+    func importDownloadedLUT(_ data: Data, item: LUTPackItem) throws -> ImportedLUT {
+        if let existing = library.importedLUT(fromSource: item.id) { return existing }
+        guard library.canImportMoreLUTs else { throw LUTStore.ImportError.libraryFull }
+        let id = UUID()
+        try luts.store(data, id: id)
+        guard let imported = library.addImportedLUT(named: item.name, id: id, sourceID: item.id) else {
+            luts.delete(id)
+            throw LUTStore.ImportError.libraryFull
+        }
+        return imported
+    }
+
     func renameLUT(_ lut: ImportedLUT, to name: String) {
         library.renameImportedLUT(id: lut.id, to: name)
     }

@@ -14,12 +14,13 @@ struct TeleprompterApp: App {
                 .environment(services.photos)
                 .environment(services.permissions)
                 .environment(services.entitlements)
+                .environment(services.purchases)
                 .environment(services.looks)
                 .preferredColorScheme(services.preferences.colorScheme)
                 .task {
+                    services.purchases.start()
                     await services.recordings.load()
                     await services.photos.load()
-                    await services.entitlements.refresh()
                 }
         }
         .modelContainer(services.modelContainer)

@@ -52,6 +52,12 @@ final class StudioViewModel {
         case finishing
     }
 
+    /// Where the user tapped to focus, in the preview's coordinates.
+    struct FocusMark: Equatable {
+        let location: CGPoint
+        let id = UUID()
+    }
+
     struct Notice: Identifiable, Equatable {
         enum Kind: Equatable {
             case success
@@ -95,6 +101,11 @@ final class StudioViewModel {
     /// Before/after split view in the preview.
     private(set) var isComparing = false
     private(set) var zoomFactor: CGFloat = 1
+    /// Exposure compensation in EV.
+    private(set) var exposureBias: Float = 0
+    private(set) var focusMark: FocusMark?
+    /// The level indicator's reading, while it's shown.
+    let level = DeviceLevelMonitor()
     /// Resolutions and frame rates the current camera supports.
     private(set) var supportedFormats: [VideoResolution: [FrameRateOption]] = [:]
 
@@ -114,7 +125,7 @@ final class StudioViewModel {
 
     /// Looks, zoom and quality can only change between recordings.
     var canChangeCaptureOptions: Bool {
-        canRecord && !isRecording && !isCountingDown && !isSwitchingCamera
+        canRecord && !isRecording && !isCountingDown && !isSwitchingCamera && pendingStart == nil
     }
 
     var access: FeatureAccess { entitlements.access }
@@ -125,7 +136,7 @@ final class StudioViewModel {
         !access.isAvailable(scrollMode: mode) && access.showsProBadges ? "\(mode.title) (Pro)" : mode.title
     }
     var hasActiveLook: Bool { looks.resolve(look) != nil }
-    var zoomRange: ClosedRange<CGFloat> { activeFormat?.zoomRange ?? 1...1 }
+    var zoomScale: ZoomScale { activeFormat?.zoomScale ?? .fixed }
 
     let rotation = CaptureRotationTracker()
     @ObservationIgnored private let preferences: PreferencesStore
@@ -134,10 +145,14 @@ final class StudioViewModel {
     @ObservationIgnored private let entitlements: EntitlementStore
     @ObservationIgnored private let looks: LooksStore
     @ObservationIgnored private var pinchStartZoom: CGFloat?
+    @ObservationIgnored private var focusMarkTask: Task<Void, Never>?
     /// The frame rate last asked of the camera (after the grading budget).
     @ObservationIgnored private var configuredFrameRate: FrameRateOption?
     @ObservationIgnored private var hasStarted = false
     @ObservationIgnored private var isShutDown = false
+    /// Set while the camera is preparing a recording: a second tap mustn't
+    /// start another, and leaving the screen meanwhile cancels it.
+    private var pendingStart: UUID?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var clockTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
@@ -213,6 +228,7 @@ final class StudioViewModel {
     /// Stops everything; a recording in progress is finished and saved first.
     func shutdown() async {
         guard !isShutDown else { return }
+        level.setActive(false)
         isShutDown = true
         cancelCountdown()
         if isRecording {
@@ -317,7 +333,9 @@ final class StudioViewModel {
             configuredFrameRate = frameRate
             requestedResolution = recording.resolution
             isTorchOn = false
-            zoomFactor = format.zoomRange.lowerBound
+            zoomFactor = CGFloat(format.zoomScale.clamped(1))
+            exposureBias = 0
+            focusMark = nil
             supportedFormats = CameraService.supportedOptions(for: cameraPosition)
             rotation.update(device: format.device)
             camera.preview.setMirrored(cameraPosition == .front)
@@ -407,12 +425,72 @@ final class StudioViewModel {
         return await camera.preview.requestSnapshot(maxDimension: 360)
     }
 
+    // MARK: - Focus, exposure and framing
+
+    /// Tap to focus works between recordings; during a recording focus and
+    /// exposure stay where they were, so the shot doesn't shift.
+    var canFocus: Bool {
+        guard cameraState == .running, !isRecording, !isCountingDown, let format = activeFormat else { return false }
+        return format.supportsFocusPoint || format.supportsExposurePoint
+    }
+
+    var exposureBiasRange: ClosedRange<Float> { activeFormat?.exposureBiasRange ?? 0...0 }
+
+    var canAdjustExposure: Bool {
+        cameraState == .running && !isRecording && !isCountingDown && exposureBiasRange.upperBound > exposureBiasRange.lowerBound
+    }
+
+    /// Focuses and meters where the preview was tapped, and holds there.
+    func focus(atViewPoint point: CGPoint, viewSize: CGSize) {
+        guard canFocus, let camera, let sensorPoint = camera.preview.sensorPoint(forViewPoint: point, viewSize: viewSize) else { return }
+        camera.focus(at: sensorPoint)
+        let mark = FocusMark(location: point)
+        focusMark = mark
+        focusMarkTask?.cancel()
+        focusMarkTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled, self?.focusMark == mark else { return }
+            self?.focusMark = nil
+        }
+    }
+
+    func setExposureBias(_ bias: Float) {
+        let range = exposureBiasRange
+        let clamped = min(max(bias, range.lowerBound), range.upperBound)
+        guard clamped != exposureBias, canAdjustExposure else { return }
+        exposureBias = clamped
+        camera?.setExposureBias(clamped)
+    }
+
+    var framing: RecordingSettings { preferences.recording }
+
+    func setShowsGrid(_ shows: Bool) {
+        preferences.recording.showsGrid = shows
+    }
+
+    func setShowsLevel(_ shows: Bool) {
+        preferences.recording.showsLevel = shows
+    }
+
+    func setFrameGuide(_ guide: VideoFrameGuide) {
+        preferences.recording.frameGuide = guide
+    }
+
+    /// The recorded video's width over height as it's shown: portrait when
+    /// the screen is.
+    func videoAspect(isLandscape: Bool) -> CGFloat {
+        let resolution = activeFormat?.resolution ?? preferences.recording.resolution
+        let long = CGFloat(max(resolution.width, resolution.height))
+        let short = CGFloat(min(resolution.width, resolution.height))
+        guard short > 0 else { return isLandscape ? 16 / 9 : 9 / 16 }
+        return isLandscape ? long / short : short / long
+    }
+
     // MARK: - Zoom
 
     func setZoom(_ factor: CGFloat, animated: Bool) {
         guard let camera, activeFormat?.canZoom == true else { return }
-        let range = zoomRange
-        let clamped = min(max(factor, range.lowerBound), range.upperBound)
+        let clamped = CGFloat(zoomScale.clamped(Double(factor)))
         guard abs(clamped - zoomFactor) > 0.001 else { return }
         zoomFactor = clamped
         camera.setZoom(clamped, animated: animated)
@@ -427,13 +505,6 @@ final class StudioViewModel {
 
     func pinchEnded() {
         pinchStartZoom = nil
-    }
-
-    /// The zoom button: 1× ↔ 2× (or the most the camera allows).
-    func toggleZoom() {
-        let range = zoomRange
-        let target = zoomFactor < 1.95 ? min(2, range.upperBound) : range.lowerBound
-        setZoom(target, animated: true)
     }
 
     // MARK: - Quality
@@ -465,7 +536,7 @@ final class StudioViewModel {
     func switchCamera() async {
         guard camera != nil, !isRecording, !isCountingDown, !isSwitchingCamera, cameraState == .running else { return }
         let newPosition = cameraPosition.toggled
-        guard CameraService.device(for: newPosition) != nil else {
+        guard !CameraService.devices(for: newPosition).isEmpty else {
             showNotice(.warning, "There's no \(newPosition.title.lowercased()) camera on this device.")
             return
         }
@@ -505,6 +576,12 @@ final class StudioViewModel {
                 Task { await stopRecording() }
             }
             cameraState = .failed(message)
+        case .subjectAreaChanged:
+            // The scene moved on from where focus was set: follow it again,
+            // except mid-recording, where the shot must not shift.
+            guard !isRecording else { return }
+            camera?.resetFocus()
+            focusMark = nil
         }
     }
 
@@ -525,15 +602,17 @@ final class StudioViewModel {
     }
 
     private func beginRecording() {
-        guard canRecord else { return }
+        guard canRecord, pendingStart == nil else { return }
         if let free = RecordingLibrary.availableCapacity(), free < Self.minimumFreeSpace {
             showNotice(.error, "There isn't enough storage to record. Free up at least 500 MB and try again.")
             return
         }
         prompter.pause()
+        let token = UUID()
+        pendingStart = token
         let seconds = preferences.teleprompter.countdown.seconds
         guard seconds > 0 else {
-            Task { await startRecording() }
+            Task { await startRecording(token) }
             return
         }
         recordingState = .countingDown(seconds)
@@ -546,21 +625,24 @@ final class StudioViewModel {
                 try? await Task.sleep(for: .seconds(1))
             }
             guard !Task.isCancelled else { return }
-            await self?.startRecording()
+            await self?.startRecording(token)
         }
     }
 
+    /// Cancels a countdown, or a recording that's still being prepared.
     func cancelCountdown() {
         countdownTask?.cancel()
         countdownTask = nil
+        pendingStart = nil
         if isCountingDown {
             recordingState = .idle
         }
     }
 
-    private func startRecording() async {
+    private func startRecording(_ token: UUID) async {
         countdownTask = nil
-        guard let camera, canRecord else {
+        guard pendingStart == token, let camera, canRecord else {
+            if pendingStart == token { pendingStart = nil }
             recordingState = .idle
             return
         }
@@ -571,10 +653,21 @@ final class StudioViewModel {
         do {
             try await camera.startRecording(to: url, rotationAngle: angle, codec: preferences.recording.codec)
         } catch {
+            if pendingStart == token { pendingStart = nil }
             recordingState = .idle
             showNotice(.error, error.localizedDescription)
             return
         }
+        guard pendingStart == token, !isShutDown else {
+            // Cancelled while the camera was getting ready (the app left
+            // the screen, or the camera was interrupted): discard the file.
+            if case .success(let output) = await camera.stopRecording() {
+                try? FileManager.default.removeItem(at: output.url)
+            }
+            recordingState = .idle
+            return
+        }
+        pendingStart = nil
         recordingAngle = angle
         elapsed = 0
         recordingState = .recording

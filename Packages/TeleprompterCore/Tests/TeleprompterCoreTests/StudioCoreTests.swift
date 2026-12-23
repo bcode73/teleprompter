@@ -332,7 +332,8 @@ final class StudioLookLibraryTests: XCTestCase {
     func testProPlanFollowsThePlannedPremiumFeatures() {
         let free = FeatureAccess(purchasedTier: .free, mode: .freemium)
         let pro: [PremiumFeature] = [
-            .cinematicPresets, .industrialPresets, .customPresets, .lutImport, .advancedLookControls,
+            .cinematicPresets, .industrialPresets, .blockbusterPresets, .filmStockPresets, .nightPresets,
+            .customPresets, .lutImport, .advancedLookControls,
             .advancedEditing, .advancedPhotoEditing, .voiceFollow, .advancedRecording, .rawCapture,
         ]
         for feature in PremiumFeature.allCases {
@@ -343,6 +344,34 @@ final class StudioLookLibraryTests: XCTestCase {
         let everyone = FeatureAccess(purchasedTier: .free, mode: .allFeaturesFree)
         XCTAssertTrue(PremiumFeature.allCases.allSatisfy(everyone.isAvailable))
         XCTAssertFalse(everyone.showsProBadges)
+    }
+
+    func testPurchaseScreenListsEveryProFeatureOnce() {
+        let listed = ProPlan.benefits.flatMap(\.features)
+        XCTAssertEqual(Set(listed), ProPlan.proFeatures, "every Pro feature needs a line on the purchase screen")
+        XCTAssertEqual(listed.count, Set(listed).count, "no feature is listed twice")
+        XCTAssertEqual(Set(ProPlan.benefits.map(\.id)).count, ProPlan.benefits.count)
+        XCTAssertTrue(ProPlan.benefits.allSatisfy { !$0.title.isEmpty && !$0.detail.isEmpty && !$0.systemImage.isEmpty })
+    }
+
+    func testPlanOrderAndRanking() {
+        XCTAssertEqual(Set(ProProduct.displayOrder), Set(ProProduct.allCases))
+        XCTAssertEqual(ProProduct.displayOrder.count, ProProduct.allCases.count)
+        XCTAssertEqual(ProProduct.displayOrder.first, ProProduct.suggested)
+        XCTAssertEqual(ProProduct.best(of: [.monthly, .lifetime, .annual]), .lifetime)
+        XCTAssertEqual(ProProduct.best(of: [.monthly, .annual]), .annual)
+        XCTAssertNil(ProProduct.best(of: []))
+    }
+
+    func testAnnualSavings() {
+        // $3.99 a month is $47.88 a year; $24.99 saves 47.8%, shown as 47.
+        XCTAssertEqual(ProProduct.annualSavingsPercent(monthlyPrice: Decimal(string: "3.99")!, annualPrice: Decimal(string: "24.99")!), 47)
+        // ₦1,500 a month is ₦18,000 a year; ₦9,900 saves 45%.
+        XCTAssertEqual(ProProduct.annualSavingsPercent(monthlyPrice: 1500, annualPrice: 9900), 45)
+        XCTAssertNil(ProProduct.annualSavingsPercent(monthlyPrice: 2, annualPrice: 24), "no saving")
+        XCTAssertNil(ProProduct.annualSavingsPercent(monthlyPrice: 2, annualPrice: 30), "costs more")
+        XCTAssertNil(ProProduct.annualSavingsPercent(monthlyPrice: 0, annualPrice: 10))
+        XCTAssertNil(ProProduct.annualSavingsPercent(monthlyPrice: Decimal(string: "1.00")!, annualPrice: Decimal(string: "11.95")!), "under 1% rounds to nothing")
     }
 
     func testEveryCollectionHasItsOwnFeature() {

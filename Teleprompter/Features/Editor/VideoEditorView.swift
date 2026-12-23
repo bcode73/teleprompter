@@ -83,7 +83,7 @@ struct VideoEditorView: View {
                 Text(message)
             }
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
     }
 
     // MARK: - Preview

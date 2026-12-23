@@ -21,6 +21,7 @@ struct StudioHomeView: View {
 
     @State private var photoCamera: PhotoCameraModel?
     @State private var videoStudio: StudioViewModel?
+    @State private var showsGalleryGrade = false
 
     nonisolated private static var recentScriptsDescriptor: FetchDescriptor<Script> {
         var descriptor = FetchDescriptor<Script>(sortBy: [SortDescriptor(\Script.updatedAt, order: .reverse)])
@@ -41,6 +42,8 @@ struct StudioHomeView: View {
                 }
 
                 captureTiles
+
+                galleryGradeCard
 
                 looksCard
 
@@ -69,6 +72,9 @@ struct StudioHomeView: View {
         .fullScreenCover(item: $videoStudio) { model in
             RecordingStudioView(model: model)
         }
+        .fullScreenCover(isPresented: $showsGalleryGrade) {
+            GalleryGradeView()
+        }
     }
 
     // MARK: - Sections
@@ -91,9 +97,11 @@ struct StudioHomeView: View {
             CaptureTile(
                 title: "Photo",
                 subtitle: "Cinematic looks, live",
-                systemImage: "camera.aperture",
-                colors: [Color(red: 0.95, green: 0.55, blue: 0.2), Color(red: 0.55, green: 0.18, blue: 0.35)],
-                height: 150
+                image: "TilePhoto",
+                height: 170,
+                readoutLeading: "ƒ1.8  1/125  ISO 200",
+                readoutTrailing: "4:3  HEIF",
+                showsRec: false
             ) {
                 openPhotoCamera()
             }
@@ -101,23 +109,57 @@ struct StudioHomeView: View {
                 CaptureTile(
                     title: "Video",
                     subtitle: "Record with a look",
-                    systemImage: "video.fill",
-                    colors: [Theme.recordRed, Color(red: 0.45, green: 0.08, blue: 0.12)],
-                    height: 130
+                    image: "TileVideo",
+                    height: 150,
+                    readoutLeading: "REC",
+                    readoutTrailing: "4K  24",
+                    showsRec: true
                 ) {
                     openVideoCamera()
                 }
                 CaptureTile(
                     title: "Prompter",
                     subtitle: "Read on camera",
-                    systemImage: "text.viewfinder",
-                    colors: [Color.accentColor, Color.accentColor.opacity(0.55)],
-                    height: 130
+                    image: "TilePrompter",
+                    height: 150,
+                    readoutLeading: "140 WPM",
+                    readoutTrailing: "",
+                    showsRec: false
                 ) {
                     selectedTab = .prompter
                 }
             }
         }
+    }
+
+    /// Grade photos from the gallery with any look.
+    private var galleryGradeCard: some View {
+        Button {
+            showsGalleryGrade = true
+        } label: {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "photo.stack")
+                    .font(.title2)
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 44, height: 44)
+                    .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Grade from Gallery")
+                        .font(.headline)
+                    Text("Apply a look or LUT to your photos")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .card()
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Pick photos and apply a look to all of them")
     }
 
     private var looksCard: some View {
@@ -284,52 +326,125 @@ enum StudioRoute: Hashable {
     case looks
 }
 
-/// A large, tappable entry to one of the cameras or the prompter.
-private struct CaptureTile: View {
+/// A large, tappable entry to one of the cameras or the prompter: a photo
+/// with a light viewfinder readout. The photos are from Unsplash, see
+/// docs/IMAGE_CREDITS.md.
+struct CaptureTile: View {
     let title: String
     let subtitle: String
-    let systemImage: String
-    let colors: [Color]
+    let image: String
     let height: CGFloat
+    let readoutLeading: String
+    let readoutTrailing: String
+    let showsRec: Bool
     let action: () -> Void
 
     @State private var taps = 0
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
+    }
 
     var body: some View {
         Button {
             taps += 1
             action()
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 28, weight: .semibold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                Text(title)
-                    .font(.title2.bold())
-                Text(subtitle)
-                    .font(.subheadline)
-                    .opacity(0.85)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+            ZStack(alignment: .bottomLeading) {
+                Color.black
+                Image(image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .accessibilityHidden(true)
+                ViewfinderCorners(inset: 16, length: 12)
+                    .opacity(0.8)
+                // Readout along the top.
+                HStack(spacing: 6) {
+                    if showsRec { RecDot() }
+                    HUDText(text: readoutLeading)
+                    Spacer(minLength: 4)
+                    HUDText(text: readoutTrailing)
+                }
+                .padding(.horizontal, 22)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.top, 18)
+                // Title over a dark fade at the bottom.
+                LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .center, endPoint: .bottom)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.title2.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Text(subtitle)
+                        .font(.footnote.weight(.medium))
+                        .opacity(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 28)
             }
-            .foregroundStyle(.white)
-            .padding(Theme.Spacing.m)
-            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
-            .background(
-                LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: Theme.Radius.large, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: height, maxHeight: height)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 1) }
+            .contentShape(shape)
         }
         .buttonStyle(TilePressStyle())
         .sensoryFeedback(.impact(weight: .light), trigger: taps)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityHint(subtitle)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// One look shown on a sample frame.
+struct LookSample: Identifiable {
+    let id: String
+    let name: String
+    let scene: CinematicScene
+    let saturation: Double
+    let tint: Color
+    let contrast: Double
+
+    static let all: [LookSample] = [
+        LookSample(id: "teal", name: "Teal & Orange", scene: .night, saturation: 1.2, tint: Color(red: 0.2, green: 0.6, blue: 0.7), contrast: 1.15),
+        LookSample(id: "golden", name: "Golden", scene: .goldenHour, saturation: 1.1, tint: Color(red: 1.0, green: 0.7, blue: 0.3), contrast: 1.05),
+        LookSample(id: "noir", name: "Noir", scene: .goldenHour, saturation: 0, tint: .clear, contrast: 1.25),
+        LookSample(id: "faded", name: "Faded Film", scene: .goldenHour, saturation: 0.6, tint: Color(red: 0.6, green: 0.7, blue: 0.65), contrast: 0.85)
+    ]
+}
+
+struct LookSampleFrame: View {
+    let sample: LookSample
+    var showsName = true
+
+    var body: some View {
+        VStack(spacing: 4) {
+            CinematicBackdrop(scene: sample.scene)
+                .saturation(sample.saturation)
+                .contrast(sample.contrast)
+                .overlay { sample.tint.opacity(0.18).blendMode(.softLight) }
+                .frame(height: 54)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            if showsName {
+                Text(sample.name)
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
     }
 }
 
 /// Shrinks a tile slightly while it's held.
-private struct TilePressStyle: ButtonStyle {
+struct TilePressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

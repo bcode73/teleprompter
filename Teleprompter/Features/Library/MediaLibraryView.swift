@@ -282,26 +282,8 @@ struct MediaLibraryView: View {
             isImporting = false
             pickedPhotos = []
         }
-        var imported = 0
-        var failed = 0
-        for item in picked {
-            do {
-                guard let file = try await item.loadTransferable(type: ImportedImageFile.self) else {
-                    failed += 1
-                    continue
-                }
-                do {
-                    _ = try photos.importPhoto(movingFileAt: file.url)
-                    imported += 1
-                } catch {
-                    try? FileManager.default.removeItem(at: file.url)
-                    failed += 1
-                }
-            } catch {
-                failed += 1
-            }
-        }
-        reportImport(imported: imported, failed: failed)
+        let result = await PhotoImporter.importPicked(picked, into: photos)
+        reportImport(imported: result.imported.count, failed: result.failed)
     }
 
     private func importFiles(_ urls: [URL]) {

@@ -8,15 +8,28 @@ struct SettingsView: View {
     @Environment(PhotoLibrary.self) private var photos
     @Environment(PermissionCenter.self) private var permissions
     @Environment(EntitlementStore.self) private var entitlements
+    @Environment(PurchaseStore.self) private var purchases
 
     @State private var supportedFormats: [VideoResolution: [FrameRateOption]] = [:]
     @State private var speechLocales: [Locale] = []
     @State private var freeSpace: Int64?
     @State private var lockedFeature: PremiumFeature?
+    @State private var showsPaywall = false
 
     var body: some View {
         @Bindable var preferences = preferences
         Form {
+            if entitlements.offersPro {
+                Section {
+                    Button {
+                        showsPaywall = true
+                    } label: {
+                        ProRow(ownedPlan: purchases.ownedPlan)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
             Section {
                 Picker("Default Camera", selection: $preferences.recording.camera) {
                     ForEach(CameraPositionOption.allCases, id: \.self) { position in
@@ -75,7 +88,7 @@ struct SettingsView: View {
 
             Section {
                 Picker("Language", selection: $preferences.teleprompter.speechLocaleIdentifier) {
-                    Text("Device Language").tag(String?.none)
+                    Text(SpeechRecognitionService.deviceLanguageLabel()).tag(String?.none)
                     ForEach(speechLocales, id: \.identifier) { locale in
                         Text(SpeechRecognitionService.displayName(for: locale)).tag(String?.some(locale.identifier))
                     }
@@ -142,18 +155,18 @@ struct SettingsView: View {
                 Text("About")
             }
 
-            #if DEBUG
-            Section {
-                Toggle("Simulate Free Tier", isOn: Binding(
-                    get: { entitlements.simulatesFreeTier },
-                    set: { entitlements.setSimulatesFreeTier($0) }
-                ))
-            } header: {
-                Text("Developer")
-            } footer: {
-                Text("Debug builds only. Shows the app as a free user will see it once Pro launches: Pro looks, Voice Follow, 4K, 24 and 60 fps, custom looks and editor adjustments are locked.")
+            if entitlements.isTestBuild, EntitlementStore.monetizationMode == .allFeaturesFree {
+                Section {
+                    Toggle("Preview Pro Launch", isOn: Binding(
+                        get: { entitlements.previewsProLaunch },
+                        set: { entitlements.setPreviewsProLaunch($0) }
+                    ))
+                } header: {
+                    Text("Testing")
+                } footer: {
+                    Text("Test builds only. Use the app as it will be once \(Branding.proName) is on sale: Pro looks, Voice Follow, 4K and high frame rates, RAW and advanced editing are locked until you buy Pro. Purchases here use Apple's sandbox and aren't charged.")
+                }
             }
-            #endif
         }
         .navigationTitle("Settings")
         .task {
@@ -166,7 +179,10 @@ struct SettingsView: View {
         .task(id: preferences.recording.camera) {
             supportedFormats = CameraService.supportedOptions(for: preferences.recording.camera)
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
+        .sheet(isPresented: $showsPaywall) {
+            PaywallView()
+        }
     }
 
     private var access: FeatureAccess { entitlements.access }
@@ -249,9 +265,9 @@ struct SettingsView: View {
     }
 
     private var planDescription: String {
-        let access = entitlements.access
-        if access.mode == .allFeaturesFree { return "Free — every feature included" }
-        return access.isPro ? "Pro" : "Free"
+        if let plan = purchases.ownedPlan { return "Pro (\(plan.title))" }
+        if entitlements.mode == .allFeaturesFree { return "Free, with every feature included" }
+        return "Free"
     }
 
     private static var versionString: String {
@@ -299,5 +315,38 @@ private struct PermissionRow: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Pro row at the top of Settings.
+private struct ProRow: View {
+    let ownedPlan: ProProduct?
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            BrandIcon(size: 40)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Branding.proName)
+                    .font(.headline)
+                Text(status)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var status: String {
+        switch ownedPlan {
+        case .monthly: return "Active · Monthly"
+        case .annual: return "Active · Yearly"
+        case .lifetime: return "Active · Lifetime"
+        case nil: return "Unlock every look and tool"
+        }
     }
 }

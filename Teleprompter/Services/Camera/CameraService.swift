@@ -6,15 +6,22 @@ import TeleprompterCore
 /// Owns the capture session: camera and microphone inputs, video and audio
 /// data outputs, and the movie writer.
 ///
-/// Every camera frame goes to the movie writer and to the on-screen preview.
-/// When a look is selected, `grader` applies it to both: the preview shows
-/// exactly what is recorded, and the file contains the graded footage. The
-/// teleprompter is never part of these frames.
+/// Two video outputs: one, stabilized if stabilization is on, feeds the
+/// movie writer; the other, never stabilized, feeds the on-screen preview.
+/// Stabilization works by holding frames back (a second or more in the
+/// cinematic modes), so a preview drawn from the recorded frames would lag
+/// behind real life. When a look is selected, `grader` applies it to both:
+/// the preview shows the look exactly as it's recorded. The teleprompter is
+/// never part of these frames.
 ///
-/// Threading: session configuration runs on `sessionQueue` (it can block),
-/// sample buffers arrive on `outputQueue`, which also owns the writer. Public
-/// async methods hop to the right queue; events are delivered on the main
-/// thread.
+/// Because recorded frames arrive late, `RecordingSequencer` lines up the
+/// audio and the start, pause, resume and stop taps with the video's
+/// timestamps, so a recording starts and ends exactly when it was tapped.
+///
+/// Threading: session configuration runs on `sessionQueue` (it can block);
+/// recorded frames and audio arrive on `outputQueue`, which also owns the
+/// writer; preview frames arrive on `previewQueue`. Public async methods hop
+/// to the right queue; events are delivered on the main thread.
 final class CameraService: NSObject, @unchecked Sendable {
 
     struct Configuration: Equatable, Sendable {
@@ -35,20 +42,24 @@ final class CameraService: NSObject, @unchecked Sendable {
         let hasTorch: Bool
         /// True when the requested resolution or frame rate wasn't available.
         let isFallback: Bool
-        /// Zoom factors this camera allows (1 is no zoom).
-        let zoomRange: ClosedRange<CGFloat>
+        /// Zoom as the user sees it (1 is the main lens, 0.5 the ultra
+        /// wide), with the lens buttons and the dial's marks.
+        let zoomScale: ZoomScale
+        let supportsFocusPoint: Bool
+        let supportsExposurePoint: Bool
+        /// Exposure compensation range in EV; 0...0 when not supported.
+        let exposureBiasRange: ClosedRange<Float>
 
         var summary: String { "\(resolution.title) · \(frameRate) fps" }
-        var canZoom: Bool { zoomRange.upperBound > zoomRange.lowerBound + 0.01 }
+        var canZoom: Bool { zoomScale.canZoom }
     }
-
-    /// Digital zoom beyond this looks poor; the camera may allow far more.
-    static let maximumZoomFactor: CGFloat = 10
 
     enum Event {
         case interrupted(String)
         case interruptionEnded
         case runtimeError(String)
+        /// The scene changed a lot since the last tap to focus.
+        case subjectAreaChanged
     }
 
     enum CameraError: LocalizedError {
@@ -82,9 +93,24 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     private let sessionQueue = DispatchQueue(label: "Teleprompter.camera.session")
     private let outputQueue = DispatchQueue(label: "Teleprompter.camera.output", qos: .userInitiated)
+    private let previewQueue = DispatchQueue(label: "Teleprompter.camera.preview", qos: .userInteractive)
     private let videoOutput = AVCaptureVideoDataOutput()
+    /// Unstabilized frames for the screen (when the device can run two outputs).
+    private let previewOutput = AVCaptureVideoDataOutput()
     private let audioOutput = AVCaptureAudioDataOutput()
+    /// How long to wait for the delayed video to reach the stop time before
+    /// finishing with what has arrived.
+    private static let stopTimeout: TimeInterval = 4
     private var observers: [NSObjectProtocol] = []
+
+    /// The camera in use, for matching device notifications (any thread).
+    private var currentDevice: AVCaptureDevice? {
+        deviceLock.lock()
+        defer { deviceLock.unlock() }
+        return activeDevice
+    }
+    private let deviceLock = NSLock()
+    private var activeDevice: AVCaptureDevice?
 
     // sessionQueue state
     private var videoInput: AVCaptureDeviceInput?
@@ -93,9 +119,18 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // outputQueue state
     private var writer: MovieWriter?
+    private var sequencer: RecordingSequencer<MediaTime, CMSampleBuffer>?
+    private var stopCompletion: ((Result<MovieWriter.Output, Error>) -> Void)?
+    private var recordingNumber = 0
     private var audioSampleHandler: ((CMSampleBuffer) -> Void)?
     private var outputHasAudio = false
     private var frameNumber: UInt32 = 0
+    /// False when the preview is drawn from the recorded frames because a
+    /// second output couldn't be added.
+    private var hasSeparatePreview = false
+
+    // previewQueue state
+    private var previewFrameNumber: UInt32 = 0
 
     override init() {
         super.init()
@@ -109,6 +144,10 @@ final class CameraService: NSObject, @unchecked Sendable {
         observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: .main) { [weak self] note in
             self?.handleRuntimeError(note)
         })
+        observers.append(center.addObserver(forName: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self, let device = note.object as? AVCaptureDevice, device == self.currentDevice else { return }
+            self.onEvent?(.subjectAreaChanged)
+        })
     }
 
     deinit {
@@ -119,16 +158,33 @@ final class CameraService: NSObject, @unchecked Sendable {
 
     // MARK: - Device discovery
 
-    static func device(for position: CameraPositionOption) -> AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .front ? .front : .back)
+    /// The cameras for a side, best first: on the back a multi-lens camera
+    /// (so zoom moves between the ultra wide, wide and telephoto lenses,
+    /// like the built-in Camera app), then the main lens alone.
+    static func devices(for position: CameraPositionOption) -> [AVCaptureDevice] {
+        let wide = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: position == .front ? .front : .back)
+        guard position == .back else { return wide.map { [$0] } ?? [] }
+        let types: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera]
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .back)
+        let multiLens = types.lazy.compactMap { type in discovery.devices.first { $0.deviceType == type } }.first
+        return [multiLens, wide].compactMap { $0 }
+    }
+
+    /// The camera to record with: the multi-lens camera when it offers the
+    /// requested quality, else the main lens when that does, else the first.
+    static func device(for position: CameraPositionOption, resolution: VideoResolution, frameRate: Int) -> AVCaptureDevice? {
+        let candidates = devices(for: position)
+        return candidates.first { bestFormat(on: $0, resolution: resolution, frameRate: frameRate) != nil } ?? candidates.first
     }
 
     /// Resolutions and frame rates the camera supports, for settings UI.
     static func supportedOptions(for position: CameraPositionOption) -> [VideoResolution: [FrameRateOption]] {
-        guard let device = device(for: position) else { return [:] }
+        let devices = devices(for: position)
         var options: [VideoResolution: [FrameRateOption]] = [:]
         for resolution in VideoResolution.allCases {
-            let rates = FrameRateOption.allCases.filter { bestFormat(on: device, resolution: resolution, frameRate: $0.framesPerSecond) != nil }
+            let rates = FrameRateOption.allCases.filter { rate in
+                devices.contains { bestFormat(on: $0, resolution: resolution, frameRate: rate.framesPerSecond) != nil }
+            }
             if !rates.isEmpty { options[resolution] = rates }
         }
         return options
@@ -187,7 +243,11 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     private func configureOnSessionQueue(_ configuration: Configuration, includeAudio: Bool) throws -> ActiveFormat {
-        guard let device = Self.device(for: configuration.position) else { throw CameraError.noCamera }
+        guard let device = Self.device(
+            for: configuration.position,
+            resolution: configuration.resolution,
+            frameRate: configuration.frameRate.framesPerSecond
+        ) else { throw CameraError.noCamera }
 
         session.beginConfiguration()
         defer { session.commitConfiguration() }
@@ -204,6 +264,9 @@ final class CameraService: NSObject, @unchecked Sendable {
         guard session.canAddInput(input) else { throw CameraError.cannotAddInput }
         session.addInput(input)
         videoInput = input
+        deviceLock.lock()
+        activeDevice = device
+        deviceLock.unlock()
 
         // Microphone input (added once, kept across camera switches).
         if includeAudio, audioInput == nil,
@@ -225,6 +288,15 @@ final class CameraService: NSObject, @unchecked Sendable {
                 session.addOutput(videoOutput)
             }
         }
+        if !session.outputs.contains(previewOutput) {
+            previewOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+            previewOutput.alwaysDiscardsLateVideoFrames = true
+            previewOutput.setSampleBufferDelegate(self, queue: previewQueue)
+            if session.canAddOutput(previewOutput) {
+                session.addOutput(previewOutput)
+            }
+        }
+        let separatePreview = session.outputs.contains(previewOutput)
         if audioInput != nil, !session.outputs.contains(audioOutput) {
             audioOutput.setSampleBufferDelegate(self, queue: outputQueue)
             if session.canAddOutput(audioOutput) {
@@ -248,11 +320,11 @@ final class CameraService: NSObject, @unchecked Sendable {
         if selection.format.supportedColorSpaces.contains(.sRGB) {
             device.activeColorSpace = .sRGB
         }
-        let zoomRange = Self.zoomRange(for: device)
+        let zoomScale = Self.zoomScale(for: device)
         if device.isRampingVideoZoom {
             device.cancelVideoZoomRamp()
         }
-        device.videoZoomFactor = zoomRange.lowerBound
+        device.videoZoomFactor = Self.deviceZoomFactor(forDisplayZoom: 1, scale: zoomScale, on: device)
         if device.isFocusModeSupported(.continuousAutoFocus) {
             device.focusMode = .continuousAutoFocus
         }
@@ -262,6 +334,8 @@ final class CameraService: NSObject, @unchecked Sendable {
         if device.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) {
             device.whiteBalanceMode = .continuousAutoWhiteBalance
         }
+        device.isSubjectAreaChangeMonitoringEnabled = false
+        device.setExposureTargetBias(0, completionHandler: nil)
         device.unlockForConfiguration()
         activeFrameRate = selection.frameRate
 
@@ -277,12 +351,30 @@ final class CameraService: NSObject, @unchecked Sendable {
                 connection.isVideoMirrored = false
             }
             if connection.isVideoStabilizationSupported {
-                connection.preferredVideoStabilizationMode = configuration.stabilization ? .auto : .off
+                // Without a separate preview output the screen shows these
+                // frames, so use the stabilization with the least delay.
+                let stabilized: AVCaptureVideoStabilizationMode = separatePreview ? .auto : .standard
+                connection.preferredVideoStabilizationMode = configuration.stabilization ? stabilized : .off
+            }
+        }
+        if separatePreview, let connection = previewOutput.connection(with: .video) {
+            if connection.isVideoRotationAngleSupported(0) {
+                connection.videoRotationAngle = 0
+            }
+            connection.automaticallyAdjustsVideoMirroring = false
+            if connection.isVideoMirroringSupported {
+                connection.isVideoMirrored = false
+            }
+            if connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = .off
             }
         }
 
         let hasAudio = audioInput != nil && session.outputs.contains(audioOutput)
-        outputQueue.sync { outputHasAudio = hasAudio }
+        outputQueue.sync {
+            outputHasAudio = hasAudio
+            hasSeparatePreview = separatePreview
+        }
 
         return ActiveFormat(
             device: device,
@@ -292,14 +384,26 @@ final class CameraService: NSObject, @unchecked Sendable {
             hasTorch: device.hasTorch,
             isFallback: selection.resolution != configuration.resolution
                 || selection.frameRate != configuration.frameRate.framesPerSecond,
-            zoomRange: zoomRange
+            zoomScale: zoomScale,
+            supportsFocusPoint: device.isFocusPointOfInterestSupported && device.isFocusModeSupported(.autoFocus),
+            supportsExposurePoint: device.isExposurePointOfInterestSupported && device.isExposureModeSupported(.autoExpose),
+            exposureBiasRange: device.minExposureTargetBias...device.maxExposureTargetBias
         )
     }
 
-    private static func zoomRange(for device: AVCaptureDevice) -> ClosedRange<CGFloat> {
-        let lower = max(1, device.minAvailableVideoZoomFactor)
-        let upper = max(lower, min(device.maxAvailableVideoZoomFactor, maximumZoomFactor))
-        return lower...upper
+    static func zoomScale(for device: AVCaptureDevice) -> ZoomScale {
+        let startsAtUltraWide = device.deviceType == .builtInTripleCamera || device.deviceType == .builtInDualWideCamera
+        return ZoomScale.camera(
+            deviceMinimum: Double(device.minAvailableVideoZoomFactor),
+            deviceMaximum: Double(device.maxAvailableVideoZoomFactor),
+            lensSwitchOvers: device.virtualDeviceSwitchOverVideoZoomFactors.map(\.doubleValue),
+            startsAtUltraWide: startsAtUltraWide
+        )
+    }
+
+    private static func deviceZoomFactor(forDisplayZoom zoom: CGFloat, scale: ZoomScale, on device: AVCaptureDevice) -> CGFloat {
+        let wanted = CGFloat(scale.deviceFactor(forDisplayZoom: Double(zoom)))
+        return min(max(wanted, device.minAvailableVideoZoomFactor), device.maxAvailableVideoZoomFactor)
     }
 
     // MARK: - Running
@@ -347,13 +451,55 @@ final class CameraService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// Zooms within the camera's range. `animated` ramps smoothly (for
-    /// buttons); pinching sets the factor directly.
-    func setZoom(_ factor: CGFloat, animated: Bool) {
+    /// Focuses and meters at a point (point-of-interest coordinates) and
+    /// holds there until `resetFocus()`, so the shot doesn't shift while
+    /// recording.
+    func focus(at point: CGPoint) {
         sessionQueue.async {
             guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
-            let range = Self.zoomRange(for: device)
-            let clamped = min(max(factor, range.lowerBound), range.upperBound)
+            if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                device.focusPointOfInterest = point
+                device.focusMode = .autoFocus
+            }
+            if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                device.exposurePointOfInterest = point
+                device.exposureMode = .autoExpose
+            }
+            device.isSubjectAreaChangeMonitoringEnabled = true
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Back to continuous focus and exposure across the whole frame.
+    func resetFocus() {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            let centre = CGPoint(x: 0.5, y: 0.5)
+            if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = centre }
+            if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+            if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = centre }
+            if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            device.isSubjectAreaChangeMonitoringEnabled = false
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Exposure compensation in EV (brighter above 0).
+    func setExposureBias(_ bias: Float) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            device.setExposureTargetBias(min(max(bias, device.minExposureTargetBias), device.maxExposureTargetBias), completionHandler: nil)
+            device.unlockForConfiguration()
+        }
+    }
+
+    /// Zooms to a value as the user sees it (1 is the main lens).
+    /// `animated` ramps smoothly (for lens buttons); pinching and the dial
+    /// set it directly.
+    func setZoom(_ zoom: CGFloat, animated: Bool) {
+        sessionQueue.async {
+            guard let device = self.videoInput?.device, (try? device.lockForConfiguration()) != nil else { return }
+            let clamped = Self.deviceZoomFactor(forDisplayZoom: zoom, scale: Self.zoomScale(for: device), on: device)
             if animated {
                 device.ramp(toVideoZoomFactor: clamped, withRate: 6)
             } else {
@@ -381,6 +527,7 @@ final class CameraService: NSObject, @unchecked Sendable {
     /// - Parameter rotationAngle: Degrees clockwise to rotate the sensor's
     ///   landscape image to be level, from `AVCaptureDevice.RotationCoordinator`.
     func startRecording(to url: URL, rotationAngle: CGFloat, codec: VideoCodecOption) async throws {
+        let startTime = captureClockNow()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             outputQueue.async {
                 do {
@@ -410,6 +557,8 @@ final class CameraService: NSObject, @unchecked Sendable {
                         frameRate: self.activeFrameRate,
                         renderedFrameSize: renderedSize
                     )
+                    self.sequencer = RecordingSequencer(startTime: MediaTime(time: startTime))
+                    self.recordingNumber += 1
                     continuation.resume()
                 } catch {
                     continuation.resume(throwing: error)
@@ -419,11 +568,13 @@ final class CameraService: NSObject, @unchecked Sendable {
     }
 
     func pauseRecording() {
-        outputQueue.async { self.writer?.pause() }
+        let time = MediaTime(time: captureClockNow())
+        outputQueue.async { self.sequencer?.pause(at: time) }
     }
 
     func resumeRecording() {
-        outputQueue.async { self.writer?.resume() }
+        let time = MediaTime(time: captureClockNow())
+        outputQueue.async { self.sequencer?.resume(at: time) }
     }
 
     /// Seconds recorded so far, excluding pauses.
@@ -435,19 +586,31 @@ final class CameraService: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Stops at the moment of the call. The file is finished once the
+    /// delayed video reaches that moment (or after `stopTimeout`).
     func stopRecording() async -> Result<MovieWriter.Output, Error> {
-        await withCheckedContinuation { continuation in
+        let stopTime = MediaTime(time: captureClockNow())
+        return await withCheckedContinuation { continuation in
             outputQueue.async {
-                guard let writer = self.writer else {
+                guard self.writer != nil, self.sequencer != nil, self.stopCompletion == nil else {
                     continuation.resume(returning: .failure(CameraError.notRecording))
                     return
                 }
-                self.writer = nil
-                writer.finish { result in
-                    continuation.resume(returning: result)
+                self.stopCompletion = { continuation.resume(returning: $0) }
+                self.sequencer?.stop(at: stopTime)
+                let number = self.recordingNumber
+                self.outputQueue.asyncAfter(deadline: .now() + Self.stopTimeout) {
+                    // The camera stopped delivering frames: finish with what arrived.
+                    guard self.recordingNumber == number, let actions = self.sequencer?.finishNow() else { return }
+                    self.perform(actions, video: nil)
                 }
             }
         }
+    }
+
+    /// Now, on the clock the capture timestamps use.
+    private func captureClockNow() -> CMTime {
+        CMClockGetTime(session.synchronizationClock ?? CMClockGetHostTimeClock())
     }
 
     // MARK: - Notifications
@@ -491,34 +654,133 @@ final class CameraService: NSObject, @unchecked Sendable {
 
 extension CameraService: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        if output === videoOutput {
+        if output === previewOutput {
+            handlePreview(sampleBuffer)
+        } else if output === videoOutput {
             handleVideo(sampleBuffer)
         } else if output === audioOutput {
-            writer?.appendAudio(sampleBuffer)
+            if sequencer != nil {
+                // Held until the delayed video catches up, so copy the audio
+                // out of the capture buffer pool.
+                let sample = Self.copyAudio(sampleBuffer) ?? sampleBuffer
+                sequencer?.addAudio(sample, at: MediaTime(time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)))
+            }
             audioSampleHandler?(sampleBuffer)
         }
     }
 
-    /// Records the frame (graded if the recording uses a look), then draws
-    /// the preview. The recording comes first so a busy GPU drops preview
-    /// frames, never recorded ones.
-    private func handleVideo(_ sampleBuffer: CMSampleBuffer) {
+    /// Draws an unstabilized frame on screen, with no delay.
+    private func handlePreview(_ sampleBuffer: CMSampleBuffer) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        frameNumber &+= 1
-        let number = frameNumber
+        previewFrameNumber &+= 1
+        let number = previewFrameNumber
         autoreleasepool {
-            if let writer {
+            preview.render(CIImage(cvPixelBuffer: pixelBuffer), grader: grader, frameNumber: number)
+        }
+    }
+
+    /// Records the frame (graded if the recording uses a look) along with
+    /// any audio and taps from before it. Draws the preview too when there's
+    /// no separate preview output; the recording comes first so a busy GPU
+    /// drops preview frames, never recorded ones.
+    private func handleVideo(_ sampleBuffer: CMSampleBuffer) {
+        guard CMSampleBufferGetImageBuffer(sampleBuffer) != nil else { return }
+        frameNumber &+= 1
+        autoreleasepool {
+            if let actions = sequencer?.video(at: MediaTime(time: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))) {
+                perform(actions, video: sampleBuffer)
+            }
+            if !hasSeparatePreview, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+                preview.render(CIImage(cvPixelBuffer: pixelBuffer), grader: grader, frameNumber: frameNumber)
+            }
+        }
+    }
+
+    /// Carries out what the sequencer released, in order.
+    private func perform(_ actions: [RecordingSequencer<MediaTime, CMSampleBuffer>.Action], video sampleBuffer: CMSampleBuffer?) {
+        for action in actions {
+            switch action {
+            case .pause:
+                writer?.pause()
+            case .resume:
+                writer?.resume()
+            case .audio(let sample):
+                writer?.appendAudio(sample)
+            case .video:
+                guard let writer, let sampleBuffer, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { continue }
                 if writer.rendersFrames {
                     let grader = self.grader
+                    let number = frameNumber
                     writer.appendRenderedVideo(at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) { destination in
                         Self.renderGraded(pixelBuffer, into: destination, grader: grader, frameNumber: number)
                     }
                 } else {
                     writer.appendVideo(sampleBuffer)
                 }
+            case .finish:
+                finishRecording()
             }
-            preview.render(CIImage(cvPixelBuffer: pixelBuffer), grader: grader, frameNumber: number)
         }
+    }
+
+    private func finishRecording() {
+        let writer = self.writer
+        let completion = stopCompletion
+        self.writer = nil
+        sequencer = nil
+        stopCompletion = nil
+        recordingNumber += 1
+        guard let writer else {
+            completion?(.failure(CameraError.notRecording))
+            return
+        }
+        writer.finish { result in
+            completion?(result)
+        }
+    }
+
+    /// A copy of an audio sample buffer with its own memory.
+    private static func copyAudio(_ sample: CMSampleBuffer) -> CMSampleBuffer? {
+        guard let source = CMSampleBufferGetDataBuffer(sample),
+              let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
+        var block: CMBlockBuffer?
+        guard CMBlockBufferCreateContiguous(
+            allocator: kCFAllocatorDefault,
+            sourceBuffer: source,
+            blockAllocator: kCFAllocatorDefault,
+            customBlockSource: nil,
+            offsetToData: 0,
+            dataLength: 0,
+            flags: kCMBlockBufferAlwaysCopyDataFlag,
+            blockBufferOut: &block
+        ) == kCMBlockBufferNoErr, let block else { return nil }
+
+        var timingCount: CMItemCount = 0
+        CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &timingCount)
+        var timing = [CMSampleTimingInfo](repeating: CMSampleTimingInfo(), count: max(timingCount, 0))
+        if timingCount > 0 {
+            CMSampleBufferGetSampleTimingInfoArray(sample, entryCount: timingCount, arrayToFill: &timing, entriesNeededOut: &timingCount)
+        }
+        var sizeCount: CMItemCount = 0
+        CMSampleBufferGetSampleSizeArray(sample, entryCount: 0, arrayToFill: nil, entriesNeededOut: &sizeCount)
+        var sizes = [Int](repeating: 0, count: max(sizeCount, 0))
+        if sizeCount > 0 {
+            CMSampleBufferGetSampleSizeArray(sample, entryCount: sizeCount, arrayToFill: &sizes, entriesNeededOut: &sizeCount)
+        }
+
+        var copy: CMSampleBuffer?
+        let status = CMSampleBufferCreateReady(
+            allocator: kCFAllocatorDefault,
+            dataBuffer: block,
+            formatDescription: format,
+            sampleCount: CMSampleBufferGetNumSamples(sample),
+            sampleTimingEntryCount: timingCount,
+            sampleTimingArray: timing,
+            sampleSizeEntryCount: sizeCount,
+            sampleSizeArray: sizes,
+            sampleBufferOut: &copy
+        )
+        return status == noErr ? copy : nil
     }
 
     /// Renders one full-resolution graded frame and waits for the GPU, so

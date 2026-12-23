@@ -44,6 +44,15 @@ final class LUTStore: @unchecked Sendable {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { throw ImportError.unreadable }
+        let lut = try store(data, id: id)
+        let name = lut.title ?? url.deletingPathExtension().lastPathComponent
+        return (lut, name)
+    }
+
+    /// Validates a `.cube` file's contents (for example a downloaded pack
+    /// LUT) and stores them under `id`.
+    @discardableResult
+    func store(_ data: Data, id: UUID) throws -> CubeLUT {
         let lut: CubeLUT
         do {
             lut = try CubeLUT(data: data)
@@ -51,9 +60,8 @@ final class LUTStore: @unchecked Sendable {
             throw ImportError.invalid(error)
         }
         try data.write(to: fileURL(for: id), options: .atomic)
-        lock.withLock { cache[id] = lut }
-        let name = lut.title ?? url.deletingPathExtension().lastPathComponent
-        return (lut, name)
+        remember(lut, for: id)
+        return lut
     }
 
     /// The table for an imported LUT, or nil if its file is missing or broken.
@@ -61,9 +69,22 @@ final class LUTStore: @unchecked Sendable {
         if let cached = lock.withLock({ cache[id] }) { return cached }
         guard let data = try? Data(contentsOf: fileURL(for: id)),
               let lut = try? CubeLUT(data: data) else { return nil }
-        lock.withLock { cache[id] = lut }
+        remember(lut, for: id)
         return lut
     }
+
+    /// Keeps recently used tables in memory, but only a few: a big LUT pack
+    /// would otherwise hold hundreds of megabytes.
+    private func remember(_ lut: CubeLUT, for id: UUID) {
+        lock.withLock {
+            if cache[id] == nil, cache.count >= Self.cacheLimit, let evicted = cache.keys.first {
+                cache[evicted] = nil
+            }
+            cache[id] = lut
+        }
+    }
+
+    private static let cacheLimit = 16
 
     func delete(_ id: UUID) {
         lock.withLock { cache[id] = nil }

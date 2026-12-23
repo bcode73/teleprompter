@@ -7,10 +7,10 @@ camera and a video camera with live cinematic looks, a non-destructive photo
 editor, a video editor, a teleprompter, and one library for everything you
 make. Nothing leaves the device unless you save or share it.
 
-No account, no ads, no analytics, no backend, no cloud processing. All photo
-and video processing happens on the iPhone, and everything works offline.
-Payments are not active: every feature is free for everyone (see
-[Pro](docs/MONETIZATION.md)).
+No account, no ads, no analytics, no cloud processing. All photo and video
+processing happens on the iPhone, and everything works offline (only the
+optional LUT Packs download goes online). Lumacue is free with an optional
+Pro upgrade (see [Pro](docs/MONETIZATION.md)).
 
 > **Status:** the app compiles and its tests pass on CI (Xcode 26.3, iOS
 > simulator), but the camera features have **not** been tested on a real
@@ -34,7 +34,9 @@ The app opens on **Studio**, with the main tools one tap away:
 **Photo camera**
 - Front and back cameras, full-resolution capture, portrait and landscape
 - Live look preview: the chosen look is applied to the viewfinder, with before/after
-- Tap to focus and expose, exposure compensation, pinch and preset zoom, grid, level
+- Tap to focus and expose, exposure compensation, grid, level
+- Zoom like the built-in Camera app: lens buttons (.5, 1, 2, 3 or 5 as the phone has),
+  drag across them for a dial with every value, or pinch
 - 3 or 10 second timer, flash (off, auto, on) and white balance presets where supported
 - Frame shapes 4:3, 1:1, 16:9 and 2.39:1 (stored as a crop, so they can be changed later)
 - HEIF, JPEG, RAW (DNG) and Apple ProRAW where the device supports them
@@ -42,7 +44,7 @@ The app opens on **Studio**, with the main tools one tap away:
   with its look and crop as editable settings
 
 **Looks**
-- 44 looks in six collections, each with its own colour grade (tests check that
+- 86 looks in thirteen collections, each with its own colour grade (tests check that
   no two look alike):
   - *Cinematic:* Hollywood, Teal & Orange, Golden Hour, Cinematic Warm, Cinematic Cool,
     Moody Shadows, Soft Film, Blockbuster, Dark Cinema, Cinema Noir
@@ -55,13 +57,31 @@ The app opens on **Studio**, with the main tools one tap away:
   - *Lifestyle:* Tropical, Sunset, Urban Night, Street Photography, Travel, Vibrant Lifestyle
   - *Social Media:* TikTok Pop, Instagram Warm, YouTube Creator, Bright Lifestyle,
     Natural Vlog, High Contrast
+  - *Blockbuster:* Desert Epic, Sci-Fi Steel, Spy Thriller, Period Drama, Heist Gold, Wasteland
+  - *Film Stocks:* Warm Negative 400, Daylight Slide 100, Tungsten 500T, Pastel Negative 160,
+    Expired Film, Cross Process
+  - *Night & Neon:* Neon Noir, Midnight Blue, Sodium Street, Pink Neon, Rain City, Moonlight
+  - *Black & White:* Silver Gelatin, High Key Mono, Ink Noir, Soft Mono, Red Filter, Selenium Tone
+  - *Travel:* Mediterranean, Alpine, Safari, Nordic Fog, Island Blue, Desert Road
+  - *Wedding:* Ivory, Fine Art, Golden Vows, Garden Party, Blush, Dramatic Reception
+  - *Food & Product:* Fresh Market, Rich Plate, Clean Product, Café Mood, Studio Pop, Sweet Pastel
   - Names describe a style only; the app has no connection to any company or service.
 - One grading engine for photos and videos: thumbnails rendered from your own picture,
   intensity 0–100 %, before/after, favourites, recently used
 - Adjustments on top of a look: exposure, brightness, contrast, highlights, shadows,
   gamma, saturation, vibrance, temperature, tint, colour balance (shadows, midtones,
   highlights), fade, vignette, grain and sharpness
-- Save, duplicate, rename and delete your own looks; import `.cube` LUTs
+- Save, duplicate, rename and delete your own looks; import `.cube` LUTs one by one, many
+  at once, or whole folders (pick one or several; every `.cube` file in them and their
+  subfolders is imported, up to 120 LUTs)
+- LUT Packs (Looks › LUTs › Add LUTs › Get LUT Packs): three original packs of six LUTs
+  (Night Street, Warm Portrait, Faded Summer) made with `tools/make_lut_packs.py` and
+  downloaded from the website's R2 bucket. Each file is checked against the catalogue's
+  size and SHA-256 before it's stored; after that it works offline like any imported LUT.
+  See site/README.md to publish packs
+- Grade from Gallery (Studio tab): pick up to 30 photos from Photos, try any look, saved
+  look or LUT on them live, apply it to all at once and save the results back to Photos.
+  The photos are copied in; the originals in Photos never change
 - The Looks screen (Studio › Looks) previews every look large, on your latest photo
   or a sample scene, and sets the default look for new photos or new videos
 
@@ -78,7 +98,11 @@ The app opens on **Studio**, with the main tools one tap away:
 - Front or back camera; 720p, 1080p or 4K at 24, 30 or 60 fps (only what the camera supports)
 - Live look applied to the recording; with a look, 4K records at up to 30 fps so every
   frame can be graded (the app says so)
-- Zoom, HEVC or H.264, stabilization, countdown, true pause/resume into one file, torch
+- The same zoom buttons and dial as the photo camera, including the ultra wide lens
+- Tap to focus, exposure compensation, grid, level and frame guides (2.39:1, 9:16, 4:5,
+  1:1) between takes; none of it is recorded
+- Clean Screen While Recording: only the script stays on screen; tap to show the controls
+- HEVC or H.264, stabilization, countdown, true pause/resume into one file, torch
 - The script is an on-screen overlay only: **it is never part of the recorded video**
 - Smooth auto-scroll in words per minute; font, size, spacing, alignment, width,
   colours, mirroring, prompter position, reading line; Prompter Only mode
@@ -139,7 +163,8 @@ with an existing distribution certificate; setup is in
 
 `.github/workflows/ci.yml` runs the core tests on Linux and, on a macOS runner,
 builds the app, runs all tests on a simulator and builds an unsigned Release
-build for devices. Compiler errors are reported as annotations. Pushing a new
+build for devices. Compiler errors are reported as annotations. The Home tiles
+and the zoom dial are rendered to PNGs and uploaded as the `snapshots` artifact. Pushing a new
 commit cancels the branch's running CI.
 
 ## Renaming the app
@@ -161,7 +186,7 @@ so on).
 ```
 Packages/TeleprompterCore     Foundation-only logic, unit-tested on any platform
   Grading/                    ColorGrade, GradeMath + ColorCube (3D LUT), CubeLUT parser,
-                              PresetCatalog (44 looks), LookSelection, LookLibrary
+                              PresetCatalog (86 looks), LookSelection, LookLibrary
   Photo/                      PhotoEditRecipe, EditGeometry (crop, rotate, straighten), EditHistory
   Editing/                    TrimRange, ExportPlanning
   Settings/                   Codable settings (prompter, recording, photo) with defaults
@@ -213,11 +238,15 @@ queued, and pausing shifts later timestamps to give one continuous file.
 
 ## Pro
 
-Payments are **off** and no paywall exists. `FeatureAccess` is the only place
-that decides what is free, `ProPlan.proFeatures` is the one table of what will
-need Pro, and `EntitlementStore.monetizationMode` is `.allFeaturesFree`. Product
-identifiers, proposed prices (which are not stored in the app; StoreKit's
-localized prices will be shown) and the launch checklist are in
+Pro is **on**: `EntitlementStore.monetizationMode` is `.freemium`, so Pro
+features lock until the user buys a plan. `FeatureAccess` is the only place
+that decides what is free, and `ProPlan.proFeatures` is the one table of what
+needs Pro.
+
+The purchase screen (`PaywallView`) opens from Settings › Lumacue Pro and from
+any locked feature, and buys with StoreKit 2 (`PurchaseStore`). Prices come
+from StoreKit in the user's own currency. In TestFlight, purchases use Apple's
+sandbox and are never charged. Product identifiers, proposed prices and the launch checklist are in
 [docs/MONETIZATION.md](docs/MONETIZATION.md).
 
 ## Privacy
@@ -229,20 +258,23 @@ localized prices will be shown) and the launch checklist are in
 - Photos access is add-only, requested only when something is saved there;
   importing uses the system picker, which needs no permission
 - Speech recognition runs on the device only
-- No network requests, analytics or tracking of any kind
+- No analytics or tracking of any kind. The only network request is the LUT Packs
+  screen, which fetches the pack list and the files the user downloads from
+  lumacue.samsec-studio.com, with no identifiers or cookies
 
 ## Verification status
 
 Verified:
 
 - `TeleprompterCore` builds with strict concurrency checking and warnings as
-  errors; its 147 unit tests pass on Linux and on CI. They cover the grading maths
-  and colour cube, that all 44 looks are distinct, LUT parsing, look libraries,
+  errors; its 150 unit tests pass on Linux and on CI. They cover the grading maths
+  and colour cube, that all 86 looks are distinct, LUT parsing, look libraries,
   photo edit geometry and history, Voice Follow alignment, settings, free/Pro
-  rules and product identifiers.
+  rules, product identifiers and the purchase screen's plan list and savings.
 - The iOS app compiles on CI (Xcode 26.3) and its simulator tests pass. They cover
   graded video export, the photo renderer (looks, geometry, metadata, HEIF/JPEG
-  export) and the photo library (import, edits, finished copies).
+  export), the photo library (import, edits, finished copies) and buying Pro in
+  StoreKit's test environment (each plan, Ask to Buy, expiry).
 
 Not verified yet, because the simulator has no camera and no iPhone has been
 connected:
@@ -255,10 +287,12 @@ connected:
 ### Device test checklist
 
 1. Photo camera: every frame shape in portrait and landscape; front and back; timer,
-   flash, white balance, grid, level, tap to focus, exposure, pinch and preset zoom.
+   flash, white balance, grid, level, tap to focus, exposure, zoom buttons, the zoom dial
+   and pinch. Video: the same zoom, 0.5x on phones with an ultra wide lens, frame guides,
+   and a clean screen while recording.
 2. HEIF, JPEG, RAW and ProRAW (where supported): check files open in Photos with the
    right orientation, colours and location.
-3. Looks: switch through all 44 in the viewfinder; the preview must stay smooth.
+3. Looks: switch through all 86 in the viewfinder; the preview must stay smooth.
    The saved photo must match the preview, including at 48 MP.
 4. Photo editor: crop, straighten, rotate, flip, every adjustment, undo/redo, compare,
    Save to Photos, Save as New Photo, Revert; the original must never change.
@@ -271,5 +305,7 @@ connected:
 9. Voice Follow in quiet and noisy rooms; skip and re-read sentences; airplane mode.
 10. Video editor: trim, look, export as new, replace original, cancel, long 4K export.
 11. Deny each permission in turn and check each message.
-12. Debug build: Settings › Developer › Simulate Free Tier shows the planned free tier
-    without breaking anything.
+12. TestFlight build: Settings › Testing › Preview Pro Launch locks the Pro features
+    without breaking anything; tapping one opens the purchase screen; buying,
+    restoring and Manage Subscription work with a sandbox account (needs the
+    products in App Store Connect).

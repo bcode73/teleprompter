@@ -203,7 +203,10 @@ final class ColorCubeTests: XCTestCase {
 final class PresetCatalogTests: XCTestCase {
 
     func testCollectionsMatchTheSpecification() {
-        XCTAssertEqual(PresetCollection.allCases, [.cinematic, .industrial, .film, .portrait, .lifestyle, .social])
+        XCTAssertEqual(PresetCollection.allCases, [
+            .cinematic, .industrial, .film, .portrait, .lifestyle, .social,
+            .blockbuster, .filmStocks, .night, .blackAndWhite, .travel, .wedding, .food,
+        ])
         XCTAssertEqual(PresetCatalog.presets(in: .cinematic).map(\.name), [
             "Hollywood", "Teal & Orange", "Golden Hour", "Cinematic Warm", "Cinematic Cool",
             "Moody Shadows", "Soft Film", "Blockbuster", "Dark Cinema", "Cinema Noir",
@@ -225,8 +228,23 @@ final class PresetCatalogTests: XCTestCase {
         XCTAssertEqual(PresetCatalog.presets(in: .social).map(\.name), [
             "TikTok Pop", "Instagram Warm", "YouTube Creator", "Bright Lifestyle", "Natural Vlog", "High Contrast",
         ])
-        XCTAssertEqual(PresetCatalog.all.count, 44)
-        XCTAssertEqual(Set(PresetCatalog.all.map(\.name)).count, 44, "names must be unique")
+        XCTAssertEqual(PresetCatalog.presets(in: .blockbuster).map(\.name), [
+            "Desert Epic", "Sci-Fi Steel", "Spy Thriller", "Period Drama", "Heist Gold", "Wasteland",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .filmStocks).map(\.name), [
+            "Warm Negative 400", "Daylight Slide 100", "Tungsten 500T", "Pastel Negative 160", "Expired Film", "Cross Process",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .night).map(\.name), [
+            "Neon Noir", "Midnight Blue", "Sodium Street", "Pink Neon", "Rain City", "Moonlight",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .blackAndWhite).map(\.name), [
+            "Silver Gelatin", "High Key Mono", "Ink Noir", "Soft Mono", "Red Filter", "Selenium Tone",
+        ])
+        XCTAssertEqual(PresetCatalog.presets(in: .travel).count, 6)
+        XCTAssertEqual(PresetCatalog.presets(in: .wedding).count, 6)
+        XCTAssertEqual(PresetCatalog.presets(in: .food).count, 6)
+        XCTAssertEqual(PresetCatalog.all.count, 86)
+        XCTAssertEqual(Set(PresetCatalog.all.map(\.name)).count, 86, "names must be unique")
     }
 
     /// Looks saved before the library grew keep working: their IDs still
@@ -254,7 +272,10 @@ final class PresetCatalogTests: XCTestCase {
     func testFreeSamplePresets() {
         XCTAssertEqual(
             PresetCatalog.freePresets.map(\.name).sorted(),
-            ["Cinematic Warm", "Clean Commercial", "Golden Hour", "Natural Skin", "Natural Vlog"]
+            [
+                "Cinematic Warm", "Clean Commercial", "Desert Epic", "Golden Hour", "Natural Skin",
+                "Natural Vlog", "Neon Noir", "Silver Gelatin", "Warm Negative 400",
+            ]
         )
     }
 
@@ -456,9 +477,10 @@ final class FeatureAccessTests: XCTestCase {
         let access = FeatureAccess(purchasedTier: .free, mode: .freemium)
         XCTAssertFalse(access.isPro)
         XCTAssertTrue(access.showsProBadges)
-        // The full Cinematic library and the Industrial collection need Pro;
-        // the other collections and the free Cinematic samples don't.
-        let expected = PresetCatalog.all.filter { $0.isFree || ($0.collection != .cinematic && $0.collection != .industrial) }
+        // The Cinematic, Industrial, Blockbuster, Film Stocks and Night & Neon
+        // collections need Pro; the others and the free samples don't.
+        let proCollections: Set<PresetCollection> = [.cinematic, .industrial, .blockbuster, .filmStocks, .night]
+        let expected = PresetCatalog.all.filter { $0.isFree || !proCollections.contains($0.collection) }
         XCTAssertEqual(PresetCatalog.all.filter(access.isAvailable).map(\.id), expected.map(\.id))
         XCTAssertTrue(expected.contains { $0.collection == .cinematic })
         XCTAssertFalse(expected.contains { $0.collection == .industrial })

@@ -77,6 +77,9 @@ struct LookPickerView: View {
     @State private var lutRenameTarget: ImportedLUT?
     @State private var lutDeleteTarget: ImportedLUT?
     @State private var showsLUTImporter = false
+    @State private var lutImportsFolder = false
+    @State private var showsLUTPacks = false
+    @State private var lutImportProgress: (done: Int, total: Int)?
     @State private var importError: String?
     @State private var lockedFeature: PremiumFeature?
 
@@ -85,14 +88,14 @@ struct LookPickerView: View {
     private var hasLook: Bool { looks.resolve(selection) != nil }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+        // Kept compact so most of the picture stays visible above it.
+        VStack(alignment: .leading, spacing: 6) {
             header
             categoryTabs
             thumbnailRow
             intensityRow
-            actionRow
         }
-        .padding(.vertical, Theme.Spacing.s)
+        .padding(.vertical, Theme.Spacing.xs)
         .task {
             if !hasChosenCategory {
                 category = initialCategory
@@ -146,29 +149,45 @@ struct LookPickerView: View {
         } message: {
             Text("Looks saved with this LUT keep their other settings. Photos and videos already made don't change.")
         }
-        .fileImporter(isPresented: $showsLUTImporter, allowedContentTypes: [LUTStore.cubeType, .data]) { result in
-            importLUT(result)
+        .fileImporter(
+            isPresented: $showsLUTImporter,
+            allowedContentTypes: lutImportsFolder ? [.folder] : [LUTStore.cubeType, .data],
+            // Several files, or several folders (each scanned with its subfolders).
+            allowsMultipleSelection: true
+        ) { result in
+            switch result {
+            case .success(let urls):
+                Task { await importLUTs(from: urls) }
+            case .failure(let error):
+                importError = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showsLUTPacks, onDismiss: { Task { await refreshThumbnails() } }) {
+            LUTPacksView(onDownloaded: { first in
+                onChange(LookSelection(source: .lut(first.id), intensity: 1))
+                withAnimation(.snappy) { category = .luts }
+            }, onRemoved: { removed in
+                if case .lut(let id) = selection.source, removed.contains(id) {
+                    onChange(.original)
+                }
+            })
         }
         .alert("Couldn't Import LUT", isPresented: Binding(get: { importError != nil }, set: { if !$0 { importError = nil } })) {
             Button("OK", role: .cancel) { importError = nil }
         } message: {
             Text(importError ?? "")
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
     }
 
     // MARK: - Sections
 
     private var header: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Look")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(looks.title(for: selection))
-                    .font(.headline)
-                    .lineLimit(1)
-            }
+            Text(looks.title(for: selection))
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .accessibilityLabel("Look: \(looks.title(for: selection))")
             if case .preset(let id) = selection.source, let preset = PresetCatalog.preset(withID: id) {
                 Button {
                     looks.toggleFavorite(preset)
@@ -187,7 +206,7 @@ struct LookPickerView: View {
                     Label("Compare", systemImage: "rectangle.split.2x1")
                         .labelStyle(.iconOnly)
                 }
-                .buttonStyle(GlassCircleButtonStyle(diameter: 36, isActive: isComparing))
+                .buttonStyle(GlassCircleButtonStyle(diameter: 30, isActive: isComparing))
                 .disabled(!hasLook)
                 .accessibilityLabel("Compare before and after")
                 .accessibilityValue(isComparing ? "On" : "Off")
@@ -242,9 +261,9 @@ struct LookPickerView: View {
                                 ProBadge()
                             }
                         }
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
                         .foregroundStyle(category == item ? Color.black : Color.primary)
                         .background(category == item ? Color.white : Color.white.opacity(0.12), in: Capsule())
                     }
@@ -259,7 +278,7 @@ struct LookPickerView: View {
     private var thumbnailRow: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: Theme.Spacing.s) {
+                LazyHStack(alignment: .top, spacing: Theme.Spacing.xs) {
                     LookThumbnailCell(
                         title: "Original",
                         image: thumbnails.images[.original],
@@ -286,7 +305,7 @@ struct LookPickerView: View {
                 }
                 .padding(.horizontal, Theme.Spacing.m)
             }
-            .frame(height: 118)
+            .frame(height: 74)
             .onAppear {
                 if let id = selectedCellID { proxy.scrollTo(id, anchor: .center) }
             }
@@ -419,30 +438,52 @@ struct LookPickerView: View {
 
     @ViewBuilder
     private var lutCells: some View {
-        Button {
-            if access.isAvailable(.lutImport) {
-                showsLUTImporter = true
-            } else {
-                lockedFeature = .lutImport
+        Menu {
+            Button {
+                startLUTImport(folder: false)
+            } label: {
+                Label("Choose Files", systemImage: "doc.on.doc")
+            }
+            Button {
+                startLUTImport(folder: true)
+            } label: {
+                Label("Choose Folders", systemImage: "folder")
+            }
+            Divider()
+            Button {
+                if access.isAvailable(.lutImport) {
+                    showsLUTPacks = true
+                } else {
+                    lockedFeature = .lutImport
+                }
+            } label: {
+                Label("Get LUT Packs", systemImage: "arrow.down.circle")
             }
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: 3) {
                 RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                    .frame(width: 64, height: 84)
+                    .frame(width: 54, height: 54)
                     .overlay {
-                        Image(systemName: "plus")
-                            .font(.title3.weight(.semibold))
+                        if lutImportProgress != nil {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "plus")
+                                .font(.title3.weight(.semibold))
+                        }
                     }
-                Text("Import .cube")
+                Text(lutImportProgress.map { "\($0.done) of \($0.total)" } ?? "Add LUTs")
                     .font(.caption2.weight(.medium))
-                    .frame(width: 72, height: 26, alignment: .top)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 60, height: 14, alignment: .top)
                     .foregroundStyle(.secondary)
             }
         }
         .buttonStyle(.plain)
-        .disabled(!library.canImportMoreLUTs)
-        .accessibilityLabel("Import LUT file")
+        .disabled(!library.canImportMoreLUTs || lutImportProgress != nil)
+        .accessibilityLabel("Add LUTs: import files or folders, or download LUT packs")
 
         ForEach(library.importedLUTs) { lutCell($0) }
     }
@@ -479,10 +520,13 @@ struct LookPickerView: View {
         .id("lut-" + lut.id.uuidString)
     }
 
+    /// Intensity with the look's actions beside it, on one line.
     private var intensityRow: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Text("Intensity")
-                .font(.subheadline.weight(.medium))
+        HStack(spacing: Theme.Spacing.xs) {
+            Image(systemName: "circle.lefthalf.filled")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             Slider(
                 value: Binding(
                     get: { selection.intensity },
@@ -498,15 +542,16 @@ struct LookPickerView: View {
             .accessibilityLabel("Intensity")
             .accessibilityValue("\(Int((selection.intensity * 100).rounded())) percent")
             Text("\(Int((selection.intensity * 100).rounded()))%")
-                .font(.subheadline.monospacedDigit())
+                .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .trailing)
+                .frame(width: 36, alignment: .trailing)
+            actionButtons
         }
         .padding(.horizontal, Theme.Spacing.m)
     }
 
-    private var actionRow: some View {
-        HStack(spacing: Theme.Spacing.xs) {
+    private var actionButtons: some View {
+        HStack(spacing: 6) {
             Button {
                 if access.isAvailable(.advancedLookControls) {
                     showsAdjustments = true
@@ -514,11 +559,9 @@ struct LookPickerView: View {
                     lockedFeature = .advancedLookControls
                 }
             } label: {
-                HStack(spacing: 4) {
-                    Label("Adjust", systemImage: "slider.horizontal.3")
-                    if access.showsProBadges && !access.isAvailable(.advancedLookControls) { ProBadge() }
-                }
+                LookActionIcon(symbol: "slider.horizontal.3", isLocked: access.showsProBadges && !access.isAvailable(.advancedLookControls))
             }
+            .accessibilityLabel("Adjust")
 
             if case .custom(let id) = selection.source,
                !selection.adjustments.isZero || selection.intensity != library.customPreset(withID: id)?.intensity,
@@ -538,8 +581,9 @@ struct LookPickerView: View {
                     }
                     .disabled(!library.canSaveMoreCustomPresets)
                 } label: {
-                    Label("Save Look", systemImage: "square.and.arrow.down")
+                    LookActionIcon(symbol: "square.and.arrow.down", isLocked: false)
                 }
+                .accessibilityLabel("Save Look")
             } else {
                 Button {
                     if access.isAvailable(.customPresets) {
@@ -549,30 +593,25 @@ struct LookPickerView: View {
                         lockedFeature = .customPresets
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        Label("Save Look", systemImage: "square.and.arrow.down")
-                        if access.showsProBadges && !access.isAvailable(.customPresets) { ProBadge() }
-                    }
+                    LookActionIcon(symbol: "square.and.arrow.down", isLocked: access.showsProBadges && !access.isAvailable(.customPresets))
                 }
                 .disabled(!hasLook || !library.canSaveMoreCustomPresets)
+                .accessibilityLabel("Save Look")
             }
 
-            Spacer(minLength: 0)
-
-            Button("Reset") {
+            Button {
                 var reset = selection
                 reset.intensity = defaultIntensity
                 reset.adjustments = LookAdjustments()
                 onChange(reset)
+            } label: {
+                LookActionIcon(symbol: "arrow.uturn.backward", isLocked: false)
             }
             .disabled(selection.intensity == defaultIntensity && selection.adjustments.isZero)
+            .accessibilityLabel("Reset")
             .accessibilityHint("Resets intensity and adjustments")
         }
-        .font(.subheadline.weight(.medium))
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .padding(.horizontal, Theme.Spacing.m)
+        .buttonStyle(.plain)
     }
 
     // MARK: - Actions
@@ -612,20 +651,82 @@ struct LookPickerView: View {
         Task { await refreshThumbnails() }
     }
 
-    private func importLUT(_ result: Result<URL, Error>) {
-        switch result {
-        case .success(let url):
+    private func startLUTImport(folder: Bool) {
+        guard access.isAvailable(.lutImport) else {
+            lockedFeature = .lutImport
+            return
+        }
+        lutImportsFolder = folder
+        showsLUTImporter = true
+    }
+
+    /// Imports .cube files, or every .cube file in a folder and its
+    /// subfolders (a whole LUT pack at once). The first one imported is
+    /// selected; files that fail are listed.
+    private func importLUTs(from urls: [URL]) async {
+        var scoped: [URL] = []
+        defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
+        var files: [URL] = []
+        for url in urls {
+            // Access to a picked folder covers the files inside it while
+            // they're read; it ends when the import finishes.
+            if url.startAccessingSecurityScopedResource() { scoped.append(url) }
+            let isFolder = url.hasDirectoryPath
+                || (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            if isFolder {
+                files += Self.cubeFiles(in: url)
+            } else {
+                files.append(url)
+            }
+        }
+        guard !files.isEmpty else {
+            importError = "No .cube files were found in that folder."
+            return
+        }
+        var first: ImportedLUT?
+        var failures: [String] = []
+        var skipped = 0
+        lutImportProgress = (0, files.count)
+        for (index, url) in files.enumerated() {
+            guard library.canImportMoreLUTs else {
+                skipped = files.count - index
+                break
+            }
             do {
                 let lut = try looks.importLUT(from: url)
-                onChange(LookSelection(source: .lut(lut.id), intensity: 1))
-                withAnimation(.snappy) { category = .luts }
-                Task { await refreshThumbnails() }
+                if first == nil { first = lut }
             } catch {
-                importError = error.localizedDescription
+                failures.append("\(url.lastPathComponent): \(error.localizedDescription)")
             }
-        case .failure(let error):
-            importError = error.localizedDescription
+            lutImportProgress = (index + 1, files.count)
+            await Task.yield()
         }
+        lutImportProgress = nil
+        if let first {
+            onChange(LookSelection(source: .lut(first.id), intensity: 1))
+            withAnimation(.snappy) { category = .luts }
+            await refreshThumbnails()
+        }
+        var problems: [String] = Array(failures.prefix(4))
+        if failures.count > 4 { problems.append("and \(failures.count - 4) more couldn't be read.") }
+        if skipped > 0 {
+            problems.append("\(skipped) not imported: the library holds up to \(LookLibrary.maximumImportedLUTs) LUTs.")
+        }
+        if !problems.isEmpty { importError = problems.joined(separator: "\n") }
+    }
+
+    /// Every .cube file in a folder and its subfolders, in name order.
+    private static func cubeFiles(in folder: URL) -> [URL] {
+        guard let enumerator = FileManager.default.enumerator(
+            at: folder,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return [] }
+        var result: [URL] = []
+        for case let url as URL in enumerator where url.pathExtension.lowercased() == "cube" {
+            result.append(url)
+        }
+        return result.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
     private func deleteLUT() {
@@ -664,7 +765,7 @@ struct LookThumbnailCell: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
                     Group {
                         if let image {
@@ -677,11 +778,11 @@ struct LookThumbnailCell: View {
                                 .overlay { ProgressView().controlSize(.small) }
                         }
                     }
-                    .frame(width: 64, height: 84)
+                    .frame(width: 54, height: 54)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
                     .overlay {
                         RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
-                            .strokeBorder(isSelected ? Color.white : Color.white.opacity(0.15), lineWidth: isSelected ? 2.5 : 1)
+                            .strokeBorder(isSelected ? Color.white : Color.white.opacity(0.15), lineWidth: isSelected ? 2 : 1)
                     }
 
                     if isLocked {
@@ -703,8 +804,9 @@ struct LookThumbnailCell: View {
                 Text(title)
                     .font(.caption2.weight(isSelected ? .bold : .medium))
                     .multilineTextAlignment(.center)
-                    .lineLimit(2)
-                    .frame(width: 72, height: 26, alignment: .top)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(width: 60, height: 14, alignment: .top)
                     .foregroundStyle(isSelected ? Color.primary : Color.secondary)
             }
         }
@@ -713,6 +815,33 @@ struct LookThumbnailCell: View {
         .accessibilityLabel(title)
         .accessibilityValue(isLocked ? "Pro" : "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// A small round icon for the look panel's actions.
+private struct LookActionIcon: View {
+    let symbol: String
+    let isLocked: Bool
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Color.white.opacity(0.14), in: Circle())
+            .overlay(alignment: .topTrailing) {
+                if isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(3)
+                        .background(Color.yellow, in: Circle())
+                        .offset(x: 3, y: -3)
+                }
+            }
+            .opacity(isEnabled ? 1 : 0.35)
+            .contentShape(Circle())
     }
 }
 

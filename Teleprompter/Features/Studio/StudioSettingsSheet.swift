@@ -25,12 +25,15 @@ struct StudioSettingsSheet: View {
                                 Text(option.title).tag(option)
                             }
                         }
-                        Toggle("Hide Controls While Recording", isOn: $hidesControlsWhileRecording)
+                        Toggle("Clean Screen While Recording", isOn: $hidesControlsWhileRecording)
                     } header: {
                         Text("Recording")
                     } footer: {
-                        if let format = model.activeFormat {
-                            Text("Recording in \(format.summary) with the \(model.cameraPosition.title.lowercased()) camera\(format.hasAudio ? "" : ", without sound"). Change quality with the button above the controls.")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("While recording, only your script stays on screen. Tap the screen to show the controls.")
+                            if let format = model.activeFormat {
+                                Text("Recording in \(format.summary) with the \(model.cameraPosition.title.lowercased()) camera\(format.hasAudio ? "" : ", without sound"). Change quality with the button above the controls.")
+                            }
                         }
                     }
                 }
@@ -56,7 +59,7 @@ struct StudioSettingsSheet: View {
                 }
             }
         }
-        .proLockedAlert($lockedFeature)
+        .proPaywall($lockedFeature)
         .presentationDetents([.medium, .large])
         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
         .presentationContentInteraction(.scrolls)
