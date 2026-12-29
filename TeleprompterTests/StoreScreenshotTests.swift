@@ -50,13 +50,18 @@ final class StoreScreenshotTests: XCTestCase {
         let scripts = addScripts(to: services.modelContainer.mainContext)
         let featured = scripts[0]
 
+        // The default looks shown on Home and in the Looks screen.
+        services.preferences.preferences.photo.look = LookSelection(source: .preset("cinematic.goldenHour"))
+        services.preferences.preferences.look = LookSelection(source: .preset("cinematic.warm"))
+
         try await capture("01-studio", wait: 3, services: services) {
             RootView(storageWarning: nil)
         }
 
         var looksPath = NavigationPath()
         looksPath.append(StudioRoute.looks)
-        try await capture("02-looks", wait: 6, services: services) {
+        // The simulator draws look thumbnails slowly.
+        try await capture("02-looks", wait: 25, services: services) {
             RootView(storageWarning: nil, studioPath: looksPath)
         }
 
@@ -111,6 +116,7 @@ final class StoreScreenshotTests: XCTestCase {
         ScreenshotCameraFeed.image = nil
 
         // The Pro screen, once per plan, for each purchase's review screenshot.
+        services.entitlements.showAsAppStoreBuild()
         await services.purchases.loadProducts()
         XCTAssertEqual(services.purchases.availability, .loaded)
         for (plan, name) in [(ProProduct.annual, "iap-annual"), (.monthly, "iap-monthly"), (.lifetime, "iap-lifetime")] {
