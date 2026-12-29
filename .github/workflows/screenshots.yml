@@ -1,0 +1,127 @@
+name: Store screenshots
+
+# Takes App Store screenshots on a 6.9-inch iPhone simulator (1320 x 2868):
+# TeleprompterTests/StoreScreenshotTests opens each screen and writes
+# <name>.ready; this job then saves the simulator's screen as <name>.png,
+# with a clean status bar. The PNGs are uploaded as the "store-screenshots"
+# artifact. Frame them with captions using tools/make_screenshots.py.
+#
+# Runs only when started: Actions › Store screenshots › Run workflow, or by
+# pushing a commit whose message contains "[screenshots]".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["**"]
+
+concurrency:
+  group: screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  screenshots:
+    name: Store screenshots (6.9-inch)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, '[screenshots]')
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|_rc|release_candidate' | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Boot a 6.9-inch iPhone simulator
+        id: simulator
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list devices available --json > devices.json
+          UDID=$(python3 - "$SDK" <<'PY'
+          import json, re, sys
+          sdk = tuple(int(p) for p in sys.argv[1].split(".")[:2])
+          devices = json.load(open("devices.json"))["devices"]
+          best = None
+          for runtime, entries in devices.items():
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              if not m or (int(m.group(1)), int(m.group(2))) > sdk:
+                  continue
+              for d in entries:
+                  if d.get("isAvailable") and "Pro Max" in d["name"]:
+                      rank = ((int(m.group(1)), int(m.group(2))), d["name"])
+                      if best is None or rank > best[0]:
+                          best = (rank, d["udid"], d["name"])
+          if best is None:
+              sys.exit("No iPhone Pro Max simulator found")
+          print(f"Selected {best[2]}", file=sys.stderr)
+          print(best[1])
+          PY
+          )
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "9:41" --dataNetwork wifi --wifiMode active --wifiBars 3 \
+            --cellularMode active --cellularBars 4 --operatorName "" --batteryState charged --batteryLevel 100
+          xcrun simctl ui "$UDID" appearance light
+
+      - name: Build for testing
+        run: |
+          xcodebuild build-for-testing \
+            -project Teleprompter.xcodeproj \
+            -scheme Teleprompter \
+            -destination "id=${{ steps.simulator.outputs.udid }}" \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO \
+            > build.log 2>&1 || { tail -80 build.log; exit 1; }
+
+      - name: Take screenshots
+        run: |
+          UDID="${{ steps.simulator.outputs.udid }}"
+          SHOTS="$PWD/store-screenshots"
+          mkdir -p "$SHOTS"
+          export TEST_RUNNER_STORE_SCREENSHOT_DIR="$SHOTS"
+          xcodebuild test-without-building \
+            -project Teleprompter.xcodeproj \
+            -scheme Teleprompter \
+            -destination "id=$UDID" \
+            -derivedDataPath build/dd \
+            -only-testing:TeleprompterTests/StoreScreenshotTests \
+            > test.log 2>&1 &
+          TEST_PID=$!
+          while kill -0 "$TEST_PID" 2>/dev/null; do
+            for ready in "$SHOTS"/*.ready; do
+              [ -e "$ready" ] || continue
+              name=$(basename "$ready" .ready)
+              [ -e "$SHOTS/$name.png" ] && continue
+              sleep 0.5
+              xcrun simctl io "$UDID" screenshot --type=png "$SHOTS/.tmp-$name.png" >/dev/null 2>&1 \
+                && mv "$SHOTS/.tmp-$name.png" "$SHOTS/$name.png" \
+                && echo "Saved $name.png"
+            done
+            sleep 0.5
+          done
+          wait "$TEST_PID"; STATUS=$?
+          grep -E "Test Case|error:|failed|Executed" test.log | tail -40
+          rm -f "$SHOTS"/*.ready
+          ls -la "$SHOTS"
+          exit $STATUS
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-screenshots
+          path: store-screenshots
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshot-logs
+          path: |
+            build.log
+            test.log

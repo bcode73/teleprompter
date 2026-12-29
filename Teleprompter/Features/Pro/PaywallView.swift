@@ -8,11 +8,18 @@ struct PaywallView: View {
     /// The locked feature that opened this screen, if any.
     var feature: PremiumFeature?
 
+    /// - Parameter initialPlan: The plan selected when the screen opens, if
+    ///   it is on sale; otherwise the suggested plan.
+    init(feature: PremiumFeature? = nil, initialPlan: ProProduct = .suggested) {
+        self.feature = feature
+        _selection = State(initialValue: initialPlan)
+    }
+
     @Environment(PurchaseStore.self) private var purchases
     @Environment(EntitlementStore.self) private var entitlements
     @Environment(\.dismiss) private var dismiss
 
-    @State private var selection: ProProduct = .suggested
+    @State private var selection: ProProduct
     @State private var alert: PaywallAlert?
     @State private var showsManageSubscriptions = false
     @State private var successCount = 0

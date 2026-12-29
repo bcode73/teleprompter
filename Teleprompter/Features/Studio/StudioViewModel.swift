@@ -158,6 +158,8 @@ final class StudioViewModel {
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     @ObservationIgnored private var recordingAngle: CGFloat = 90
     @ObservationIgnored private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
+    /// Debug builds only: the still picture shown instead of the camera.
+    @ObservationIgnored private var screenshotFeed: Task<Void, Never>?
 
     init(
         text: String,
@@ -230,6 +232,7 @@ final class StudioViewModel {
         guard !isShutDown else { return }
         level.setActive(false)
         isShutDown = true
+        screenshotFeed?.cancel()
         cancelCountdown()
         if isRecording {
             await stopRecording()
@@ -275,6 +278,15 @@ final class StudioViewModel {
 
     private func startCamera() async {
         guard camera != nil else { return }
+        #if DEBUG
+        if let still = ScreenshotCameraFeed.image, let camera {
+            // Store screenshots in the simulator, which has no camera.
+            cameraState = .running
+            screenshotFeed?.cancel()
+            screenshotFeed = ScreenshotCameraFeed.start(still, preview: camera.preview, grader: camera.grader)
+            return
+        }
+        #endif
         cameraState = .starting
         let cameraStatus = await permissions.request(.camera)
         guard cameraStatus.isUsable else {

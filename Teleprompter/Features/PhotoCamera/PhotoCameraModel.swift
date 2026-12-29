@@ -77,6 +77,8 @@ final class PhotoCameraModel {
     /// The camera supports ProRAW (remembered while ProRAW is off, since
     /// turning it on changes what the camera reports).
     @ObservationIgnored private var supportsProRAW = false
+    /// Debug builds only: the still picture shown instead of the camera.
+    @ObservationIgnored private var screenshotFeed: Task<Void, Never>?
 
     init(preferences: PreferencesStore, library: PhotoLibrary, permissions: PermissionCenter, entitlements: EntitlementStore, looks: LooksStore) {
         self.preferences = preferences
@@ -116,6 +118,7 @@ final class PhotoCameraModel {
     func shutdown() async {
         guard !isShutDown else { return }
         isShutDown = true
+        screenshotFeed?.cancel()
         cancelCountdown()
         motion.stopDeviceMotionUpdates()
         await camera.stop()
@@ -154,6 +157,12 @@ final class PhotoCameraModel {
     }
 
     private func startCamera() async {
+        #if DEBUG
+        if let still = ScreenshotCameraFeed.image {
+            startScreenshotFeed(still)
+            return
+        }
+        #endif
         cameraState = .starting
         let status = await permissions.request(.camera)
         guard status.isUsable else {
@@ -162,6 +171,28 @@ final class PhotoCameraModel {
         }
         await configureCamera()
     }
+
+    #if DEBUG
+    /// Shows a still picture as if a recent iPhone Pro's camera were
+    /// running (store screenshots in the simulator).
+    private func startScreenshotFeed(_ still: CIImage) {
+        var caps = PhotoCameraService.Capabilities()
+        caps.formats = [.heif, .jpeg, .raw, .proRAW]
+        caps.flashModes = [.off, .auto, .on]
+        caps.supportsCustomWhiteBalance = true
+        caps.supportsFocusPoint = true
+        caps.supportsExposurePoint = true
+        caps.exposureBiasRange = -2...2
+        caps.zoomScale = .camera(deviceMinimum: 1, deviceMaximum: 135, lensSwitchOvers: [2, 10], startsAtUltraWide: true)
+        caps.maxPhotoDimensions = CMVideoDimensions(width: 8064, height: 6048)
+        capabilities = caps
+        supportsProRAW = true
+        zoom = CGFloat(caps.zoomScale.clamped(1))
+        cameraState = .running
+        screenshotFeed?.cancel()
+        screenshotFeed = ScreenshotCameraFeed.start(still, preview: camera.preview, grader: camera.grader)
+    }
+    #endif
 
     /// Sets the camera up for the current side and format.
     private func configureCamera() async {

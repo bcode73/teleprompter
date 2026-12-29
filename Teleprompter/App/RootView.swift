@@ -18,9 +18,23 @@ struct RootView: View {
     let storageWarning: String?
 
     @Environment(\.modelContext) private var modelContext
-    @State private var selectedTab: AppTab = .studio
-    @State private var studioPath = NavigationPath()
-    @State private var prompterPath: [ScriptRoute] = []
+    @State private var selectedTab: AppTab
+    @State private var studioPath: NavigationPath
+    @State private var prompterPath: [ScriptRoute]
+
+    /// The tab and screens to open on. The app always starts on Studio;
+    /// the store screenshot tests open other screens.
+    init(
+        storageWarning: String?,
+        initialTab: AppTab = .studio,
+        studioPath: NavigationPath = NavigationPath(),
+        prompterPath: [ScriptRoute] = []
+    ) {
+        self.storageWarning = storageWarning
+        _selectedTab = State(initialValue: initialTab)
+        _studioPath = State(initialValue: studioPath)
+        _prompterPath = State(initialValue: prompterPath)
+    }
 
     var body: some View {
         TabView(selection: $selectedTab) {
