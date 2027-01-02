@@ -11,4 +11,13 @@ does not require it.
 | TileVideo | Camera operator at golden hour (https://unsplash.com/photos/DH5uag3E_SQ) | Patrick Hendry (@worldsbetweenlines) |
 | TilePrompter | Microphone in a dark room (https://unsplash.com/photos/qoJpt9Ja6y0) | Mikey Rogers (@mikeyrogerstv) |
 
+The App Store screenshots of the cameras show these photos in place of the
+simulator's missing camera (docs/screenshot-scenes, used only by
+TeleprompterTests/StoreScreenshotTests; not in the app):
+
+| File | Photo | Photographer |
+|---|---|---|
+| street.jpg | Sunlight streams down a road with parked cars (https://unsplash.com/photos/t1dy4LFA77o) | Andrey Strizhkov (@andreystrizhkov) |
+| studio.jpg | Keyboard and stool in a sunlit room (https://unsplash.com/photos/og8C5C6H-BI) | jack berry (@jackseeberry) |
+
 Licence: https://unsplash.com/license

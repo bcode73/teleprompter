@@ -74,6 +74,14 @@ final class EntitlementStore {
         isTestBuild = true
     }
 
+    #if DEBUG
+    /// Store screenshot tests only: show the purchase screen as the App
+    /// Store version does, without the test build note.
+    func showAsAppStoreBuild() {
+        isTestBuild = false
+    }
+    #endif
+
     func setPreviewsProLaunch(_ value: Bool) {
         launchPreviewSetting = value
         defaults.set(value, forKey: Self.launchPreviewKey)
