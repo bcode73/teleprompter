@@ -21,7 +21,7 @@ Character limits are Apple's; `tools/check_listing.py` checks them.
 | --- | --- |
 | Support URL | https://lumacue.samsec-studio.com/support/ |
 | Marketing URL | https://lumacue.samsec-studio.com/ |
-| Copyright | 2026 Samsec Studio |
+| Copyright | 2027 Samsec Studio |
 
 ### Promotional text
 
@@ -83,7 +83,7 @@ Lumacue has no account or sign-in.
 
 How to try the main features:
 1. Studio tab > Photo or Video opens the camera with a look applied live. Tap Looks to change it.
-2. Prompter tab: pick a script and tap Record. The script scrolls over the camera; it is not recorded into the video.
+2. Prompter tab: open a script, tap Prompt, then Open Camera. The script scrolls over the camera; it is not recorded into the video.
 3. Library tab shows photos and videos made in the app. Open one to edit it; originals are never replaced without confirmation.
 4. Looks > LUTs > Add LUTs > Get LUT Packs downloads LUT files from our website (lumacue.samsec-studio.com). This is the only network request the app makes. LUTs are part of Pro, so buy any plan with the sandbox account first.
 
